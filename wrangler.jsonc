@@ -1,0 +1,50 @@
+{
+  "name": "rust-feed",
+  "main": "build/index.js",
+  "compatibility_date": "2026-01-01",
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "beijaflow.dev/feed/rust*",
+      "zone_name": "beijaflow.dev"
+    },
+    // WebFinger must live at the domain root so @rust@beijaflow.dev resolves.
+    {
+      "pattern": "beijaflow.dev/.well-known/webfinger*",
+      "zone_name": "beijaflow.dev"
+    }
+  ],
+  "build": {
+    "command": "which worker-build >/dev/null || cargo install -q worker-build --version 0.8.6; worker-build --release"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rust-feed",
+      "database_id": "REPLACE_WITH_D1_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "DOMAIN": "beijaflow.dev",
+    "BASE_PATH": "/feed/rust",
+    "USERNAME": "rust",
+    "DISPLAY_NAME": "Rust Links",
+    "SUMMARY": "Hand-picked links about the Rust programming language. Curated by a human, one link at a time.",
+    // Public Bluesky handle shown on the page (leave empty to hide).
+    "BSKY_PUBLIC_HANDLE": "",
+    "BSKY_SERVICE": "https://bsky.social",
+    // Cloudflare Access (Zero Trust) settings protecting /feed/rust/admin
+    "ACCESS_TEAM_DOMAIN": "REPLACE.cloudflareaccess.com",
+    "ACCESS_AUD": "REPLACE_WITH_ACCESS_APP_AUD",
+    // Optional: restrict admin to this email as well (empty = any Access-authenticated user)
+    "ADMIN_EMAIL": ""
+  }
+  // Secrets (npx wrangler secret put <NAME>):
+  //   PRIVATE_KEY_PEM   – PKCS#8 RSA private key (scripts/genkey.sh)
+  //   PUBLIC_KEY_PEM    – matching SPKI public key
+  //   BSKY_HANDLE       – optional, e.g. rustlinks.bsky.social
+  //   BSKY_APP_PASSWORD – optional, Bluesky app password
+}

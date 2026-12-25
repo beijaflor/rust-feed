@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rust-feed — System Architecture &amp; Protocol Specification</title>
+  <meta name="description" content="Technical architecture specification for rust-feed: a single-actor ActivityPub Worker written in Rust on Cloudflare Workers and D1.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d0f12" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="./assets/avatar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to specification</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="topbar-brand" href="#overview">
+        <img src="./assets/avatar.png" alt="rust-feed icon" width="22" height="22">
+        <span>rust-feed</span>
+        <span class="topbar-tag">arch-spec</span>
+      </a>
+      <nav class="topbar-nav" aria-label="Document sections">
+        <a href="#topology">1.Topology</a>
+        <a href="#decisions">2.ADRs</a>
+        <a href="#flows">3.Flows</a>
+        <a href="#wire">4.Wire</a>
+        <a href="#endpoints">5.API</a>
+        <a href="#schema">6.Schema</a>
+        <a href="#security">7.Security</a>
+        <a href="#ops">8.Ops</a>
+      </nav>
+      <div class="topbar-meta">
+        <span>worker=0.8.6</span>
+        <a href="https://beijaflow.dev/feed/rust" target="_blank" rel="noopener">beijaflow.dev/feed/rust</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <aside class="sidebar" aria-label="Table of contents">
+      <div class="sidebar-label">Contents</div>
+      <ul class="toc">
+        <li><a href="#overview"><span class="toc-num">0</span>Overview</a></li>
+        <li><a href="#topology"><span class="toc-num">1</span>System Topology</a></li>
+        <li><a href="#decisions"><span class="toc-num">2</span>Architecture Decisions</a></li>
+        <li><a href="#flows"><span class="toc-num">3</span>Request Lifecycles</a></li>
+        <li><a href="#wire"><span class="toc-num">4</span>Wire Formats</a></li>
+        <li><a href="#endpoints"><span class="toc-num">5</span>HTTP &amp; AP Interface</a></li>
+        <li><a href="#schema"><span class="toc-num">6</span>Data Model &amp; Modules</a></li>
+        <li><a href="#security"><span class="toc-num">7</span>Security &amp; Threats</a></li>
+        <li><a href="#ops"><span class="toc-num">8</span>Operations &amp; Limits</a></li>
+      </ul>
+      <div class="sidebar-facts">
+        <div><strong>Wasm</strong><span>801 KB</span></div>
+        <div><strong>JS shim</strong><span>26.6 KB</span></div>
+        <div><strong>Tables</strong><span>3 (D1)</span></div>
+        <div><strong>Routes</strong><span>2 patterns</span></div>
+        <div><strong>Crypto</strong><span>WebCrypto</span></div>
+        <div><strong>Cost</strong><span>Free tier</span></div>
+      </div>
+    </aside>
+
+    <main class="doc-main" id="main">
+      <!-- 0. Overview -->
+      <section class="doc-section" id="overview">
+        <h1>rust-feed — System Architecture &amp; Protocol Specification</h1>
+        <p class="doc-subtitle">
+          Single-actor ActivityPub link feed implemented in Rust for Cloudflare Workers and D1.
+          Publicly readable and followable from ActivityPub servers and Atom readers; write access is
+          gated by Cloudflare Access JWT verification. Per-link memos remain strictly private in D1.
+        </p>
+
+        <div class="meta-grid" aria-label="Deployment and build metadata">
+          <div class="meta-cell">
+            <div class="meta-k">Deployment Target</div>
+            <div class="meta-v">beijaflow.dev/feed/rust · @rust@beijaflow.dev</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-k">Runtime / SDK</div>
+            <div class="meta-v">Cloudflare Workers · worker = "=0.8.6" (d1) · worker-build 0.8.6</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-k">Storage</div>
+            <div class="meta-v">Cloudflare D1 (SQLite): links, memos, followers</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-k">Federation</div>
+            <div class="meta-v">ActivityPub + draft-cavage HTTP Sig · Optional Bluesky XRPC</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-k">Admin Auth</div>
+            <div class="meta-v">Cloudflare Access JWT (RS256 via /cdn-cgi/access/certs)</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-k">Worker Routes</div>
+            <div class="meta-v">beijaflow.dev/feed/rust* · beijaflow.dev/.well-known/webfinger*</div>
+          </div>
+        </div>
+
+        <div class="doc-actions">
+          <button type="button" class="btn-flat" data-copy="@rust@beijaflow.dev">
+            <span>@rust@beijaflow.dev</span>
+            <span class="hint">copy</span>
+            <span class="done">copied</span>
+          </button>
+          <a class="btn-flat" href="https://beijaflow.dev/feed/rust/feed.atom" target="_blank" rel="noopener">GET /feed.atom</a>
+          <a class="btn-flat" href="https://beijaflow.dev/.well-known/webfinger?resource=acct:rust@beijaflow.dev" target="_blank" rel="noopener">GET /.well-known/webfinger</a>
+        </div>
+      </section>
+
+      <!-- 1. System Topology -->
+      <section class="doc-section" id="topology">
+        <h2><span class="sec-num">1.</span>System Topology</h2>
+        <p class="sec-desc">
+          Select a node in the schematic or button strip to inspect its source modules, interfaces,
+          implementation details, and operational constraints.
+        </p>
+
+        <div class="diagram-frame">
+          <svg class="arch-svg" viewBox="0 0 820 410" role="img" aria-label="Technical schematic of rust-feed showing Owner, Cloudflare Access, Rust Wasm Worker, D1 tables with isolated memos boundary, Target URL OGP parser, Fediverse servers, Bluesky XRPC, and Public readers.">
+            <defs>
+              <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path class="svg-marker" d="M 0 1 L 7 4 L 0 7 z"/>
+              </marker>
+              <marker id="arr-rust" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path class="svg-marker-rust" d="M 0 1 L 7 4 L 0 7 z"/>
+              </marker>
+              <marker id="arr-blue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path class="svg-marker-blue" d="M 0 1 L 7 4 L 0 7 z"/>
+              </marker>
+            </defs>
+
+            <!-- Edge boundary -->
+            <rect class="svg-boundary" x="236" y="16" width="320" height="378" rx="6"/>
+            <text class="svg-zone-label" x="248" y="34">CLOUDFLARE EDGE (FREE TIER)</text>
+
+            <!-- Edges -->
+            <path class="svg-edge" d="M 180 76 L 266 76" marker-end="url(#arr)"/>
+            <text class="svg-edge-label" x="188" y="69">HTTPS /admin*</text>
+
+            <path class="svg-edge-accent" d="M 396 106 L 396 144" marker-end="url(#arr-rust)"/>
+            <text class="svg-edge-label" x="404" y="129">Cf-Access-Jwt-Assertion</text>
+
+            <path class="svg-edge" d="M 180 198 L 266 198" marker-end="url(#arr)"/>
+            <text class="svg-edge-label" x="188" y="191">GET HTML/Atom</text>
+            <text class="svg-edge-label" x="192" y="212">WebFinger</text>
+
+            <path class="svg-edge-accent" d="M 396 248 L 396 286" marker-start="url(#arr-rust)" marker-end="url(#arr-rust)"/>
+            <text class="svg-edge-label" x="404" y="271">env.d1("DB")</text>
+
+            <path class="svg-edge" d="M 526 172 L 608 94" marker-end="url(#arr)"/>
+            <text class="svg-edge-label" x="536" y="114">GET &lt;=256KB</text>
+
+            <path class="svg-edge-accent" d="M 526 198 L 608 198" marker-start="url(#arr-rust)" marker-end="url(#arr-rust)"/>
+            <text class="svg-edge-label" x="531" y="190">rsa-sha256</text>
+            <text class="svg-edge-label" x="536" y="212">waitUntil</text>
+
+            <path class="svg-edge-opt" d="M 526 226 L 608 310" marker-end="url(#arr-blue)"/>
+            <text class="svg-edge-label" x="540" y="284">XRPC (opt)</text>
+
+            <!-- Nodes -->
+            <g class="arch-node" data-node="access" tabindex="0" role="button" aria-label="Curator browser via Cloudflare Access">
+              <rect class="node-box" x="20" y="48" width="160" height="56" rx="4"/>
+              <text class="svg-title" x="100" y="72" text-anchor="middle">Curator (Browser)</text>
+              <text class="svg-sub" x="100" y="90" text-anchor="middle">form POST · memo edit</text>
+            </g>
+
+            <g class="arch-node" data-node="readers" tabindex="0" role="button" aria-label="Public browsers and feed readers">
+              <rect class="node-box" x="20" y="170" width="160" height="56" rx="4"/>
+              <text class="svg-title" x="100" y="194" text-anchor="middle">Public / Readers</text>
+              <text class="svg-sub" x="100" y="212" text-anchor="middle">browser · Atom · fetch</text>
+            </g>
+
+            <g class="arch-node" data-node="access" tabindex="0" role="button" aria-label="Cloudflare Access JWT Gate">
+              <rect class="node-box" x="268" y="48" width="256" height="58" rx="4"/>
+              <text class="svg-title" x="396" y="73" text-anchor="middle">Cloudflare Access</text>
+              <text class="svg-sub" x="396" y="91" text-anchor="middle">src/access.rs · RS256 JWK verify</text>
+            </g>
+
+            <g class="arch-node" data-node="worker" data-active="true" tabindex="0" role="button" aria-label="Rust Wasm Worker">
+              <rect class="node-box node-box-core" x="268" y="146" width="256" height="100" rx="4"/>
+              <text class="svg-title" x="396" y="176" text-anchor="middle">Rust Wasm Worker</text>
+              <text class="svg-sub" x="396" y="195" text-anchor="middle">src/lib.rs · worker = "=0.8.6"</text>
+              <text class="svg-sub" x="396" y="213" text-anchor="middle">index_bg.wasm 801KB · index.js 26.6KB</text>
+              <text class="svg-sub" x="396" y="231" text-anchor="middle">WebCrypto SubtleCrypto · waitUntil</text>
+            </g>
+
+            <g class="arch-node" data-node="d1" tabindex="0" role="button" aria-label="Cloudflare D1 SQLite database">
+              <rect class="node-box" x="268" y="288" width="256" height="90" rx="4"/>
+              <text class="svg-title" x="396" y="310" text-anchor="middle">Cloudflare D1 (SQLite)</text>
+              <text class="svg-sub" x="396" y="327" text-anchor="middle">links · followers</text>
+              <rect class="node-box-private" x="288" y="338" width="216" height="28" rx="3"/>
+              <text class="svg-sub-warn" x="396" y="356" text-anchor="middle">memos (admin LEFT JOIN only)</text>
+            </g>
+
+            <g class="arch-node" data-node="ogp" tabindex="0" role="button" aria-label="Target URL OGP parser">
+              <rect class="node-box" x="610" y="60" width="190" height="62" rx="4"/>
+              <text class="svg-title" x="705" y="86" text-anchor="middle">Target URL</text>
+              <text class="svg-sub" x="705" y="104" text-anchor="middle">src/ogp.rs · head meta</text>
+            </g>
+
+            <g class="arch-node" data-node="fediverse" tabindex="0" role="button" aria-label="Fediverse ActivityPub servers">
+              <rect class="node-box" x="610" y="166" width="190" height="66" rx="4"/>
+              <text class="svg-title" x="705" y="192" text-anchor="middle">Fediverse Servers</text>
+              <text class="svg-sub" x="705" y="209" text-anchor="middle">Mastodon · Misskey · GtS</text>
+              <text class="svg-sub" x="705" y="223" text-anchor="middle">src/ap.rs · src/sig.rs</text>
+            </g>
+
+            <g class="arch-node" data-node="bsky" tabindex="0" role="button" aria-label="Bluesky XRPC optional">
+              <rect class="node-box" x="610" y="284" width="190" height="62" rx="4"/>
+              <text class="svg-title" x="705" y="310" text-anchor="middle">Bluesky XRPC</text>
+              <text class="svg-sub" x="705" y="328" text-anchor="middle">src/bsky.rs · optional</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="selector-bar" role="group" aria-label="Inspect component">
+          <button type="button" class="node-btn" data-node="worker" aria-pressed="true">worker</button>
+          <button type="button" class="node-btn" data-node="access" aria-pressed="false">access</button>
+          <button type="button" class="node-btn" data-node="d1" aria-pressed="false">d1</button>
+          <button type="button" class="node-btn" data-node="ogp" aria-pressed="false">ogp</button>
+          <button type="button" class="node-btn" data-node="fediverse" aria-pressed="false">fediverse</button>
+          <button type="button" class="node-btn" data-node="bsky" aria-pressed="false">bsky</button>
+          <button type="button" class="node-btn" data-node="readers" aria-pressed="false">readers</button>
+        </div>
+
+        <div class="spec-panel" aria-live="polite">
+          <div class="spec-panel-head">
+            <strong id="spec-title">Rust Wasm Worker</strong>
+            <span class="spec-panel-kind" id="spec-kind">runtime · wasm32-unknown-unknown</span>
+          </div>
+          <dl class="spec-kv">
+            <dt>Modules</dt>
+            <dd><div class="spec-files" id="spec-files"><code>src/lib.rs</code><code>Cargo.toml</code><code>wrangler.jsonc</code></div></dd>
+            <dt>Interfaces</dt>
+            <dd id="spec-interfaces">HTTP fetch handler bound to beijaflow.dev/feed/rust* and beijaflow.dev/.well-known/webfinger*.</dd>
+            <dt>Implementation</dt>
+            <dd id="spec-impl">Single crate compiled with worker = "=0.8.6" (d1 feature), worker-build 0.8.6, opt-level = "s", lto = true, codegen-units = 1, and wasm-opt. Outputs build/index.js (26.6 KB) and build/index_bg.wasm (801 KB).</dd>
+            <dt>Constraints / Failure Modes</dt>
+            <dd id="spec-limits">No persistent in-memory state across isolates; background fan-out runs inside ctx.waitUntil without durable retries.</dd>
+          </dl>
+        </div>
+      </section>
+
+      <!-- 2. Architecture Decisions -->
+      <section class="doc-section" id="decisions">
+        <h2><span class="sec-num">2.</span>Architecture Decisions</h2>
+        <p class="sec-desc">
+          Design trade-offs made to keep operational overhead minimal and fit within Cloudflare’s free tier.
+        </p>
+
+        <div class="adr-grid">
+          <article class="adr">
+            <div class="adr-head">
+              <h3><span class="adr-id">ADR-01</span>Single-actor ActivityPub + Bluesky XRPC over self-hosted ATProto PDS</h3>
+              <span class="adr-status">Accepted</span>
+            </div>
+            <p><strong>Context:</strong> Need open federation on a custom domain subpath (<code>beijaflow.dev/feed/rust</code>) with zero always-on compute cost.</p>
+            <p><strong>Decision:</strong> Implement a single-actor ActivityPub server in Workers + D1 and optionally mirror posts to a standard Bluesky account via XRPC app password.</p>
+            <div class="table-wrap" style="margin-top: 10px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Dimension</th>
+                    <th>Self-hosted ATProto PDS</th>
+                    <th>ActivityPub + XRPC (chosen)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Runtime model</strong></td>
+                    <td>Long-running service, relay firehose, blob store</td>
+                    <td>Stateless HTTP Worker + SQLite (D1)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Free-tier fit</strong></td>
+                    <td>Requires external VM/VPS</td>
+                    <td>Workers + D1 + Access free tier</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Network reach</strong></td>
+                    <td>ATProto / Bluesky only</td>
+                    <td>ActivityPub (Mastodon/Misskey/GtS) + Bluesky</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Source of truth</strong></td>
+                    <td>PDS repo on VM</td>
+                    <td>D1 database (<code>links</code>, <code>memos</code>, <code>followers</code>)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="adr">
+            <div class="adr-head">
+              <h3><span class="adr-id">ADR-02</span>Native WebCrypto FFI instead of pure-Rust RSA crates</h3>
+              <span class="adr-status">Accepted</span>
+            </div>
+            <p><strong>Decision:</strong> <code>src/crypto.rs</code> invokes <code>js_sys::global().crypto.subtle</code> (<code>RSASSA-PKCS1-v1_5</code> / <code>SHA-256</code>) for signing and verification (PKCS#8, SPKI, JWK).</p>
+            <p><strong>Consequence:</strong> Eliminates pure-Rust RSA compile/binary bloat and executes modular exponentiation in native runtime code, staying well inside Workers CPU time limits.</p>
+          </article>
+
+          <article class="adr">
+            <div class="adr-head">
+              <h3><span class="adr-id">ADR-03</span><code>ctx.waitUntil</code> parallel fan-out instead of Queues</h3>
+              <span class="adr-status">Accepted</span>
+            </div>
+            <p><strong>Decision:</strong> Deliver <code>Create</code>/<code>Delete</code>/<code>Accept</code> activities via <code>futures::future::join_all</code> inside <code>ctx.waitUntil</code>, deduplicated by <code>COALESCE(shared_inbox, inbox)</code>.</p>
+            <p><strong>Trade-off:</strong> Avoids paid Cloudflare Queues, at the cost of no persistent retry queue if a remote server returns transient 5xx or times out.</p>
+          </article>
+
+          <article class="adr">
+            <div class="adr-head">
+              <h3><span class="adr-id">ADR-04</span>Split <code>Cfg::path</code> (relative) vs <code>Cfg::url</code> (canonical)</h3>
+              <span class="adr-status">Accepted</span>
+            </div>
+            <p><strong>Decision:</strong> Browser hrefs, asset paths, form actions, and <code>303</code> redirects use <code>Cfg::path</code> (<code>/feed/rust/...</code>). ActivityPub IDs, WebFinger links, Atom <code>&lt;id&gt;</code>, and <code>og:url</code> use <code>Cfg::url</code> (<code>https://beijaflow.dev/feed/rust/...</code>).</p>
+            <p><strong>Consequence:</strong> Local <code>wrangler dev</code> (<code>http://127.0.0.1:8787</code>) works without redirecting to production while keeping federated identifiers immutable.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3. Request Lifecycles -->
+      <section class="doc-section" id="flows">
+        <h2><span class="sec-num">3.</span>Request Lifecycles</h2>
+        <p class="sec-desc">
+          Execution paths for publishing, inbound federation, memo isolation, and metadata ingestion.
+        </p>
+
+        <div class="tabs-container">
+          <div class="tablist" role="tablist" aria-label="Request lifecycles">
+            <button type="button" role="tab" class="tab-btn" id="tab-pub" aria-selected="true" tabindex="0">publish</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-in" aria-selected="false" tabindex="-1">inbound-ap</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-memo" aria-selected="false" tabindex="-1">memo-isolation</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-ogp" aria-selected="false" tabindex="-1">ogp-ingest</button>
+          </div>
+
+          <div class="tabpanels">
+            <div role="tabpanel" id="panel-pub" aria-labelledby="tab-pub" tabindex="0">
+              <div class="panel-inner flow-split">
+                <ol class="step-ol">
+                  <li><strong>Auth gate:</strong> <code>access::is_admin</code> validates <code>Cf-Access-Jwt-Assertion</code> (403 on failure).</li>
+                  <li><strong>Validate &amp; normalize:</strong> <code>Url::parse</code> checks URL; <code>util::parse_tags</code> strips punctuation, lowercases, deduplicates, and pads with spaces (<code>" async embedded "</code>).</li>
+                  <li><strong>Persist:</strong> <code>db::insert</code> writes to <code>links</code>; <code>db::set_memo</code> upserts or deletes from <code>memos</code>.</li>
+                  <li><strong>Respond immediately:</strong> returns <code>303 See Other</code> with <code>Location: /feed/rust/admin</code>.</li>
+                  <li><strong>Background fan-out:</strong> <code>ctx.waitUntil</code> runs <code>ap::deliver</code> to distinct follower inboxes and, if checked, <code>bsky::post</code> (storing returned <code>at://</code> URI in <code>links.bsky_uri</code>).</li>
+                </ol>
+                <div>
+                  <pre><code>// src/lib.rs
+ctx.wait_until(async move {
+  let act = ap::create_activity(&amp;cfg2, &amp;link2);
+  ap::deliver(&amp;env2, &amp;cfg2, act).await;
+  if crosspost {
+    match bsky::post(&amp;env2, &amp;link2).await {
+      Ok(Some(uri)) =&gt; {
+        if let Ok(db) = env2.d1("DB") {
+          let _ = db::set_bsky(&amp;db, &amp;link2.id, &amp;uri).await;
+        }
+      }
+      Ok(None) =&gt; {}
+      Err(e) =&gt; console_error!("bluesky: {e}"),
+    }
+  }
+});</code></pre>
+                  <div class="callout"><strong>Delete path:</strong> <code>db::delete</code> batches <code>DELETE FROM memos</code> and <code>DELETE FROM links</code>, then delivers <code>Delete(Tombstone)</code> and calls <code>com.atproto.repo.deleteRecord</code>.</div>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" id="panel-in" aria-labelledby="tab-in" hidden="until-found">
+              <div class="panel-inner flow-split">
+                <ol class="step-ol">
+                  <li><strong>Parse activity:</strong> reads body bytes and parses JSON (<code>400</code> on malformed JSON).</li>
+                  <li><strong>Verify signature:</strong> <code>sig::verify</code> checks <code>Digest</code> is signed and matches SHA-256 (case-insensitive, multi-value), checks <code>Date</code> is within ±3600s, fetches remote key document (signed GET), and verifies <code>RSASSA-PKCS1-v1_5</code>.</li>
+                  <li><strong>Unauthenticated Delete fallback:</strong> if verification fails and <code>type == "Delete"</code> with <code>object == actor</code>, issues a signed GET to <code>actor</code>; removes follower only on HTTP <code>404</code> or <code>410</code>.</li>
+                  <li><strong>Identity binding:</strong> verifies <code>signer == actor</code> (401 otherwise).</li>
+                  <li><strong>Handle activity:</strong> <code>Follow</code> fetches actor JSON, upserts <code>followers</code>, and sends signed <code>Accept</code> via <code>ctx.waitUntil</code>. <code>Undo</code> removes follower. Other types return <code>202</code>.</li>
+                </ol>
+                <div>
+                  <pre><code>// src/sig.rs — Digest matching
+fn digest_matches(header_value: &amp;str, body: &amp;[u8]) -&gt; bool {
+  let expected = B64.encode(Sha256::digest(body));
+  header_value.split(',').any(|part| {
+    part.trim().split_once('=').is_some_and(|(alg, val)| {
+      alg.trim().eq_ignore_ascii_case("sha-256")
+        &amp;&amp; val.trim() == expected
+    })
+  })
+}</code></pre>
+                  <div class="callout"><strong>Key compatibility:</strong> Reads <code>doc.publicKey[0]</code>, <code>doc.publicKey</code>, or top-level <code>doc.publicKeyPem</code> to handle Mastodon, Misskey, and GoToSocial actors.</div>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" id="panel-memo" aria-labelledby="tab-memo" hidden="until-found">
+              <div class="panel-inner flow-split">
+                <ol class="step-ol">
+                  <li><strong>Physical separation:</strong> memos are stored in <code>memos(link_id, body, updated_at)</code>, not as a nullable column on <code>links</code>.</li>
+                  <li><strong>Strict column projection:</strong> <code>db::list</code> and <code>db::get</code> query only <code>COLS</code> on <code>links</code>; <code>Link.memo</code> deserializes as <code>None</code>.</li>
+                  <li><strong>Admin-only join:</strong> <code>db::list_admin</code> is the sole query containing <code>LEFT JOIN memos</code>.</li>
+                  <li><strong>Cache prevention:</strong> <code>html::admin_shell</code> sets <code>Cache-Control: private, no-store</code> and <code>&lt;meta name="robots" content="noindex"&gt;</code>.</li>
+                  <li><strong>Federation exclusion:</strong> <code>ap::note</code>, <code>ap::create_activity</code>, and <code>html::atom</code> never reference <code>l.memo</code> (covered by unit test and local E2E sentinel check).</li>
+                </ol>
+                <div>
+                  <pre><code>// src/db.rs
+const COLS: &amp;str =
+  "l.id, l.url, l.title, l.description, l.image, \
+   l.site_name, l.tags, l.created_at, l.bsky_uri";
+
+// Public query (HTML, Atom, ActivityPub)
+SELECT {COLS} FROM links l
+ORDER BY l.created_at DESC LIMIT ?1
+
+// Admin query (Access-protected only)
+SELECT {COLS}, m.body AS memo
+FROM links l LEFT JOIN memos m ON m.link_id = l.id
+ORDER BY l.created_at DESC LIMIT ?1</code></pre>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" id="panel-ogp" aria-labelledby="tab-ogp" hidden="until-found">
+              <div class="panel-inner flow-split">
+                <ol class="step-ol">
+                  <li><strong>Scheme check:</strong> <code>admin</code> returns <code>400</code> unless URL parses as <code>http://</code> or <code>https://</code>.</li>
+                  <li><strong>Header guards:</strong> skips body if <code>content-type</code> lacks <code>html</code>/<code>xml</code> or if <code>content-length &gt; 2_000_000</code>.</li>
+                  <li><strong>Bounded stream:</strong> reads chunks from <code>r.stream()</code> into a buffer capped at <code>262_144</code> bytes (256 KB), decoding with <code>String::from_utf8_lossy</code>.</li>
+                  <li><strong>Head-only scan:</strong> parses <code>&lt;meta&gt;</code> tags up to <code>&lt;/head&gt;</code> with priority <code>og:*</code> → <code>twitter:*</code> → <code>description</code> / <code>&lt;title&gt;</code>.</li>
+                  <li><strong>URL resolution:</strong> resolves relative <code>og:image</code> URLs via <code>base.join()</code> and decodes named/numeric HTML entities.</li>
+                </ol>
+                <div>
+                  <pre><code>// src/ogp.rs — bounded constants
+const MAX_CONTENT_LENGTH: usize = 2_000_000;
+const MAX_READ_BYTES: usize = 262_144;
+
+// Header priority
+title:       og:title → twitter:title → &lt;title&gt;
+description: og:description → twitter:description → description
+image:       og:image → og:image:url → twitter:image → twitter:image:src
+site_name:   og:site_name → host (stripped "www.")</code></pre>
+                  <div class="callout"><strong>No HTML parser crate:</strong> Keeps Wasm footprint small and avoids panic paths on malformed markup; upstream errors degrade to an editable blank card.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Wire Formats -->
+      <section class="doc-section" id="wire">
+        <h2><span class="sec-num">4.</span>Wire Formats</h2>
+        <p class="sec-desc">
+          Canonical JSON and HTTP header shapes emitted by <code>src/ap.rs</code> and <code>src/sig.rs</code>.
+        </p>
+
+        <div class="tabs-container">
+          <div class="tablist" role="tablist" aria-label="Wire format examples">
+            <button type="button" role="tab" class="tab-btn" id="tab-wf" aria-selected="true" tabindex="0">webfinger.jrd</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-actor" aria-selected="false" tabindex="-1">actor.json</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-create" aria-selected="false" tabindex="-1">create-note.json</button>
+            <button type="button" role="tab" class="tab-btn" id="tab-sig" aria-selected="false" tabindex="-1">http-signature</button>
+          </div>
+
+          <div class="tabpanels">
+            <div role="tabpanel" id="panel-wf" aria-labelledby="tab-wf" tabindex="0">
+              <div class="panel-inner">
+                <pre><code>GET /.well-known/webfinger?resource=acct:rust@beijaflow.dev HTTP/1.1
+Content-Type: application/jrd+json; charset=utf-8
+Access-Control-Allow-Origin: *
+
+{
+  "subject": "acct:rust@beijaflow.dev",
+  "aliases": [
+    "https://beijaflow.dev/feed/rust/actor",
+    "https://beijaflow.dev/feed/rust"
+  ],
+  "links": [
+    {
+      "rel": "self",
+      "type": "application/activity+json",
+      "href": "https://beijaflow.dev/feed/rust/actor"
+    },
+    {
+      "rel": "http://webfinger.net/rel/profile-page",
+      "type": "text/html",
+      "href": "https://beijaflow.dev/feed/rust"
+    }
+  ]
+}</code></pre>
+              </div>
+            </div>
+
+            <div role="tabpanel" id="panel-actor" aria-labelledby="tab-actor" hidden="until-found">
+              <div class="panel-inner">
+                <pre><code>{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable",
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "Hashtag": "as:Hashtag"
+    }
+  ],
+  "id": "https://beijaflow.dev/feed/rust/actor",
+  "type": "Person",
+  "preferredUsername": "rust",
+  "inbox": "https://beijaflow.dev/feed/rust/inbox",
+  "outbox": "https://beijaflow.dev/feed/rust/outbox",
+  "followers": "https://beijaflow.dev/feed/rust/followers",
+  "following": "https://beijaflow.dev/feed/rust/following",
+  "endpoints": { "sharedInbox": "https://beijaflow.dev/feed/rust/inbox" },
+  "manuallyApprovesFollowers": false,
+  "discoverable": true,
+  "indexable": true,
+  "publicKey": {
+    "id": "https://beijaflow.dev/feed/rust/actor#main-key",
+    "owner": "https://beijaflow.dev/feed/rust/actor",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+  }
+}</code></pre>
+              </div>
+            </div>
+
+            <div role="tabpanel" id="panel-create" aria-labelledby="tab-create" hidden="until-found">
+              <div class="panel-inner">
+                <pre><code>{
+  "@context": [ "...same as actor..." ],
+  "id": "https://beijaflow.dev/feed/rust/links/abc123/activity",
+  "type": "Create",
+  "actor": "https://beijaflow.dev/feed/rust/actor",
+  "published": "2026-12-24T00:00:00.000Z",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "cc": ["https://beijaflow.dev/feed/rust/followers"],
+  "object": {
+    "id": "https://beijaflow.dev/feed/rust/links/abc123",
+    "type": "Note",
+    "attributedTo": "https://beijaflow.dev/feed/rust/actor",
+    "content": "&lt;p&gt;Title&lt;/p&gt;&lt;p&gt;&lt;a href=\"https://...\" rel=\"nofollow noopener noreferrer\" target=\"_blank\"&gt;https://...&lt;/a&gt;&lt;/p&gt;",
+    "url": "https://beijaflow.dev/feed/rust/links/abc123",
+    "sensitive": false,
+    "tag": [
+      {
+        "type": "Hashtag",
+        "name": "#async",
+        "href": "https://beijaflow.dev/feed/rust/tags/async"
+      }
+    ]
+  }
+}</code></pre>
+              </div>
+            </div>
+
+            <div role="tabpanel" id="panel-sig" aria-labelledby="tab-sig" hidden="until-found">
+              <div class="panel-inner">
+                <pre><code># Outbound signed POST (src/sig.rs)
+Content-Type: application/activity+json
+Accept: application/activity+json, application/ld+json
+Date: Thu, 24 Dec 2026 14:52:00 GMT
+Digest: SHA-256=&lt;base64-sha256-of-body&gt;
+Signature: keyId="https://beijaflow.dev/feed/rust/actor#main-key",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="&lt;base64-rsa-sig&gt;"
+
+# Signing string
+(request-target): post /inbox
+host: mastodon.example
+date: Thu, 24 Dec 2026 14:52:00 GMT
+digest: SHA-256=&lt;base64-sha256-of-body&gt;</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. HTTP & AP Interface -->
+      <section class="doc-section" id="endpoints">
+        <h2><span class="sec-num">5.</span>HTTP &amp; ActivityPub Interface</h2>
+        <p class="sec-desc">
+          Route table dispatched in <code>src/lib.rs</code>. <code>wants_ap</code> checks <code>Accept</code> for
+          <code>application/activity+json</code> or <code>application/ld+json</code>.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th>Path</th>
+                <th>Negotiation / Query</th>
+                <th>Handler</th>
+                <th>Auth</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/.well-known/webfinger</code></td>
+                <td><code>?resource=acct:…</code> (case-insensitive)</td>
+                <td><code>ap::webfinger</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200 / 404</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust</code></td>
+                <td><code>Accept</code> AP JSON → Actor; else HTML</td>
+                <td><code>ap::actor</code> / <code>html::index</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/actor</code></td>
+                <td><code>Accept</code> AP JSON → Actor; else redirect</td>
+                <td><code>ap::actor</code> / <code>redirect</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200 / 303</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/outbox</code></td>
+                <td><code>?page=true</code> → <code>OrderedCollectionPage</code></td>
+                <td><code>ap::outbox</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-post">POST</span></td>
+                <td><code>/feed/rust/inbox</code></td>
+                <td><code>Follow</code> / <code>Undo</code> / <code>Delete</code></td>
+                <td><code>ap::inbox</code></td>
+                <td><span class="badge-m m-sig">HTTP Sig</span></td>
+                <td>202 / 400 / 401</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/followers</code></td>
+                <td>Count only (<code>totalItems</code>)</td>
+                <td><code>ap::followers</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/following</code></td>
+                <td>Count only (<code>totalItems: 0</code>)</td>
+                <td><code>ap::following</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/links/:id</code></td>
+                <td><code>Accept</code> AP JSON → <code>Note</code>; else HTML</td>
+                <td><code>ap::note_response</code> / <code>html::link_page</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200 / 404 / 410</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/links/:id/activity</code></td>
+                <td><code>Create(Note)</code> JSON</td>
+                <td><code>ap::create_response</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200 / 410</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/tags/:tag</code></td>
+                <td>Tag-normalized HTML listing</td>
+                <td><code>html::index</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/feed.atom</code></td>
+                <td>Atom 1.0 XML (latest 50 links)</td>
+                <td><code>html::atom</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/style.css</code></td>
+                <td><code>Cache-Control: public, max-age=3600</code></td>
+                <td><code>html::css</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/avatar.png</code></td>
+                <td><code>Cache-Control: public, max-age=86400</code></td>
+                <td><code>html::avatar</code></td>
+                <td><span class="badge-m m-pub">Public</span></td>
+                <td>200</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-get">GET</span></td>
+                <td><code>/feed/rust/admin</code></td>
+                <td>Dashboard with joined memos</td>
+                <td><code>html::admin</code></td>
+                <td><span class="badge-m m-adm">Access JWT</span></td>
+                <td>200 / 403</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-post">POST</span></td>
+                <td><code>/feed/rust/admin/preview</code></td>
+                <td>Form field <code>url</code> (http/https only)</td>
+                <td><code>ogp::fetch</code> + <code>html::admin_preview</code></td>
+                <td><span class="badge-m m-adm">Access JWT</span></td>
+                <td>200 / 400 / 403</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-post">POST</span></td>
+                <td><code>/feed/rust/admin/publish</code></td>
+                <td>Form card + tags + memo + <code>bsky=on</code></td>
+                <td><code>db::insert</code> + <code>ctx.wait_until</code></td>
+                <td><span class="badge-m m-adm">Access JWT</span></td>
+                <td>303 / 400 / 403</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-post">POST</span></td>
+                <td><code>/feed/rust/admin/links/:id/memo</code></td>
+                <td>Upserts or deletes private memo</td>
+                <td><code>db::set_memo</code></td>
+                <td><span class="badge-m m-adm">Access JWT</span></td>
+                <td>303 / 403</td>
+              </tr>
+              <tr>
+                <td><span class="badge-m m-post">POST</span></td>
+                <td><code>/feed/rust/admin/links/:id/delete</code></td>
+                <td>Batched D1 delete + federated Tombstone</td>
+                <td><code>db::delete</code> + <code>ctx.wait_until</code></td>
+                <td><span class="badge-m m-adm">Access JWT</span></td>
+                <td>303 / 403</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 6. Data Model & Module Map -->
+      <section class="doc-section" id="schema">
+        <h2><span class="sec-num">6.</span>Data Model &amp; Module Map</h2>
+        <p class="sec-desc">
+          Verbatim D1 DDL from <code>migrations/0001_init.sql</code> alongside crate module responsibilities.
+        </p>
+
+        <div class="schema-split">
+          <div>
+            <p class="subhead">migrations/0001_init.sql</p>
+            <pre><code>CREATE TABLE links (
+  id          TEXT PRIMARY KEY,
+  url         TEXT NOT NULL,
+  title       TEXT,
+  description TEXT,
+  image       TEXT,
+  site_name   TEXT,
+  tags        TEXT NOT NULL DEFAULT '', -- " async embedded "
+  created_at  TEXT NOT NULL,
+  bsky_uri    TEXT
+);
+CREATE INDEX links_created ON links(created_at DESC);
+
+-- Private. Never federated, never rendered on public pages.
+CREATE TABLE memos (
+  link_id    TEXT PRIMARY KEY,
+  body       TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE followers (
+  actor        TEXT PRIMARY KEY,
+  inbox        TEXT NOT NULL,
+  shared_inbox TEXT,
+  created_at   TEXT NOT NULL
+);</code></pre>
+            <p class="subhead" style="margin-top: 16px;">Cargo.toml release profile</p>
+            <pre><code>[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true</code></pre>
+          </div>
+
+          <div>
+            <p class="subhead">src/ modules</p>
+            <div class="table-wrap">
+              <table style="min-width: 0;">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Responsibility</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>lib.rs</code></td><td>Router, <code>Cfg::path</code> / <code>Cfg::url</code>, admin handlers</td></tr>
+                  <tr><td><code>ap.rs</code></td><td>WebFinger, Actor, Note/Create/Delete, outbox, inbox</td></tr>
+                  <tr><td><code>sig.rs</code></td><td>HTTP Signatures, <code>Digest</code> &amp; <code>Date</code> checks, signed fetch</td></tr>
+                  <tr><td><code>crypto.rs</code></td><td>WebCrypto <code>SubtleCrypto</code> FFI (PKCS#8, SPKI, JWK)</td></tr>
+                  <tr><td><code>db.rs</code></td><td>D1 SQL queries, isolated <code>memos</code> join, inbox dedup</td></tr>
+                  <tr><td><code>ogp.rs</code></td><td>Head-only OGP/Twitter Card parser, 256 KB stream cap</td></tr>
+                  <tr><td><code>bsky.rs</code></td><td>Optional Bluesky XRPC session, blob upload, post/delete</td></tr>
+                  <tr><td><code>access.rs</code></td><td>Cloudflare Access JWK fetch &amp; JWT verification</td></tr>
+                  <tr><td><code>html.rs</code></td><td>HTML templates, Atom XML, embedded CSS &amp; PNG avatar</td></tr>
+                  <tr><td><code>util.rs</code></td><td>Time-sortable base36 IDs, HTML escaping, tag normalization</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Security Model -->
+      <section class="doc-section" id="security">
+        <h2><span class="sec-num">7.</span>Security Model &amp; Threat Mitigations</h2>
+        <p class="sec-desc">
+          Summary of concrete controls implemented in source and the boundaries they enforce.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Threat</th>
+                <th>Mitigation</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Header spoofing on <code>/admin</code></strong></td>
+                <td>Verifies <code>Cf-Access-Jwt-Assertion</code> RS256 signature against Access JWKs, plus <code>aud</code>, <code>iss</code>, <code>exp</code>, and optional <code>ADMIN_EMAIL</code>. Fails closed on placeholder config.</td>
+                <td><code>src/access.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>Inbox forgery / body tampering</strong></td>
+                <td>Requires signed <code>Digest</code> matching SHA-256 of raw body bytes (case-insensitive, comma-separated entries) and checks <code>signer == actor</code>.</td>
+                <td><code>src/sig.rs</code>, <code>src/ap.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>Inbox replay attacks</strong></td>
+                <td>Rejects invalid or stale <code>Date</code> headers outside ±3,600,000 ms (±1 hour).</td>
+                <td><code>src/sig.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>Unauthenticated follower removal</strong></td>
+                <td>Unsignable <code>Delete</code> activities trigger a signed GET to the actor URL; follower is dropped only on HTTP <code>404</code> or <code>410</code>.</td>
+                <td><code>src/ap.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>Private memo leakage</strong></td>
+                <td>Separate <code>memos</code> table; explicit <code>COLS</code> list on public queries; <code>private, no-store</code> + <code>noindex</code> on admin responses; unit test &amp; E2E sentinel assertion.</td>
+                <td><code>src/db.rs</code>, <code>src/html.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>OGP memory exhaustion / bad scheme</strong></td>
+                <td>Restricts to <code>http</code>/<code>https</code>; rejects non-HTML/XML and <code>content-length &gt; 2 MB</code>; caps streamed read at <code>262_144</code> bytes.</td>
+                <td><code>src/ogp.rs</code>, <code>src/lib.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>XSS / XML injection</strong></td>
+                <td>Escapes <code>&amp; &lt; &gt; &quot; &#39;</code> across HTML, Atom XML, and ActivityPub <code>Note</code> content; sets <code>referrerpolicy="no-referrer"</code> on external thumbnails.</td>
+                <td><code>src/util.rs</code>, <code>src/html.rs</code></td>
+              </tr>
+              <tr>
+                <td><strong>Follower enumeration</strong></td>
+                <td><code>GET /followers</code> emits only <code>totalItems</code>; actor URIs and inboxes are never returned publicly.</td>
+                <td><code>src/ap.rs</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 8. Operations & Known Limits -->
+      <section class="doc-section" id="ops">
+        <h2><span class="sec-num">8.</span>Operations &amp; Known Limits</h2>
+        <p class="sec-desc">
+          Minimal command sequence for local verification and production deployment on Cloudflare.
+        </p>
+
+        <pre><code># Local development
+./scripts/genkey.sh                                # creates keys/*.pem and .dev.vars (DEV_ADMIN=1)
+npx wrangler d1 migrations apply rust-feed --local
+cargo test &amp;&amp; worker-build --release               # runs 8 unit tests + builds build/index.{js,_bg.wasm}
+npx wrangler dev --port 8787
+
+# Production deployment (beijaflow.dev/feed/rust)
+npx wrangler d1 create rust-feed                   # paste database_id into wrangler.jsonc
+npx wrangler d1 migrations apply rust-feed --remote
+npx wrangler secret put PRIVATE_KEY_PEM &lt; keys/private.pem
+npx wrangler secret put PUBLIC_KEY_PEM  &lt; keys/public.pem
+# Optional Bluesky cross-posting:
+npx wrangler secret put BSKY_HANDLE
+npx wrangler secret put BSKY_APP_PASSWORD
+# Configure Cloudflare Access app on beijaflow.dev/feed/rust/admin* and set ACCESS_TEAM_DOMAIN / ACCESS_AUD
+npx wrangler deploy</code></pre>
+
+        <ul class="limits-list">
+          <li><strong>No delivery retry queue:</strong> Outbound ActivityPub POSTs run once inside <code>ctx.waitUntil</code>; remote 5xx/timeouts are logged via <code>console_warn!</code> and dropped (deliberate free-tier trade-off to avoid paid Queues).</li>
+          <li><strong>Scale envelope:</strong> Fan-out concurrency scales with distinct remote instances (deduplicated via <code>shared_inbox</code>). Suitable for personal feeds; large follower counts across thousands of distinct instances should migrate delivery to Queues.</li>
+          <li><strong>Pagination &amp; caps:</strong> HTML index returns latest 100 links; Atom feed returns latest 50; <code>outbox?page=true</code> returns latest 20; Bluesky thumbnails skip blobs &gt; 950 KB.</li>
+          <li><strong>Build toolchain note:</strong> Pinned to <code>worker = "=0.8.6"</code> (plus <code>worker-macros</code> / <code>worker-sys</code> <code>0.8.6</code>) and <code>worker-build 0.8.6</code> to stay compatible with <code>rustc 1.88.0</code> (<code>0.8.7</code>/<code>0.9.0</code> require <code>rustc 1.91+</code>).</li>
+          <li><strong>GitHub Pages publishing:</strong> Static files live in <code>docs/</code> (with <code>.nojekyll</code> and relative paths) and deploy via <code>.github/workflows/pages.yml</code> or branch publishing (<code>main</code> / <code>/docs</code>).</li>
+        </ul>
+      </section>
+
+      <footer class="doc-footer">
+        <span>rust-feed · @rust@beijaflow.dev · docs/index.html</span>
+        <div>
+          <a href="#overview">Top</a> ·
+          <a href="https://beijaflow.dev/feed/rust" target="_blank" rel="noopener">Live Feed</a> ·
+          <a href="https://beijaflow.dev/feed/rust/feed.atom" target="_blank" rel="noopener">Atom</a>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
