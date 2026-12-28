@@ -1,0 +1,8 @@
+account_id       = "REPLACE_WITH_ACCOUNT_ID"
+zone_id          = "REPLACE_WITH_ZONE_ID"
+domain           = "example.dev"
+base_path        = "/feed/rust"
+d1_database_name = "rust-feed"
+zt_org_name      = "example"
+zt_auth_domain   = "your-team.cloudflareaccess.com"
+admin_email      = "you@example.com"

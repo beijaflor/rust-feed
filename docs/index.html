@@ -35,7 +35,7 @@
       </nav>
       <div class="topbar-meta">
         <span>worker=0.8.6</span>
-        <a href="https://beijaflow.dev/feed/rust" target="_blank" rel="noopener">beijaflow.dev/feed/rust</a>
+        <a href="https://beijaflor.dev/feed/rust" target="_blank" rel="noopener">beijaflor.dev/feed/rust</a>
       </div>
     </div>
   </header>
@@ -77,7 +77,7 @@
         <div class="meta-grid" aria-label="Deployment and build metadata">
           <div class="meta-cell">
             <div class="meta-k">Deployment Target</div>
-            <div class="meta-v">beijaflow.dev/feed/rust · @rust@beijaflow.dev</div>
+            <div class="meta-v">beijaflor.dev/feed/rust · @rust@beijaflor.dev</div>
           </div>
           <div class="meta-cell">
             <div class="meta-k">Runtime / SDK</div>
@@ -97,18 +97,18 @@
           </div>
           <div class="meta-cell">
             <div class="meta-k">Worker Routes</div>
-            <div class="meta-v">beijaflow.dev/feed/rust* · beijaflow.dev/.well-known/webfinger*</div>
+            <div class="meta-v">beijaflor.dev/feed/rust* · beijaflor.dev/.well-known/webfinger*</div>
           </div>
         </div>
 
         <div class="doc-actions">
-          <button type="button" class="btn-flat" data-copy="@rust@beijaflow.dev">
-            <span>@rust@beijaflow.dev</span>
+          <button type="button" class="btn-flat" data-copy="@rust@beijaflor.dev">
+            <span>@rust@beijaflor.dev</span>
             <span class="hint">copy</span>
             <span class="done">copied</span>
           </button>
-          <a class="btn-flat" href="https://beijaflow.dev/feed/rust/feed.atom" target="_blank" rel="noopener">GET /feed.atom</a>
-          <a class="btn-flat" href="https://beijaflow.dev/.well-known/webfinger?resource=acct:rust@beijaflow.dev" target="_blank" rel="noopener">GET /.well-known/webfinger</a>
+          <a class="btn-flat" href="https://beijaflor.dev/feed/rust/feed.atom" target="_blank" rel="noopener">GET /feed.atom</a>
+          <a class="btn-flat" href="https://beijaflor.dev/.well-known/webfinger?resource=acct:rust@beijaflor.dev" target="_blank" rel="noopener">GET /.well-known/webfinger</a>
         </div>
       </section>
 
@@ -237,7 +237,7 @@
             <dt>Modules</dt>
             <dd><div class="spec-files" id="spec-files"><code>src/lib.rs</code><code>Cargo.toml</code><code>wrangler.jsonc</code></div></dd>
             <dt>Interfaces</dt>
-            <dd id="spec-interfaces">HTTP fetch handler bound to beijaflow.dev/feed/rust* and beijaflow.dev/.well-known/webfinger*.</dd>
+            <dd id="spec-interfaces">HTTP fetch handler bound to beijaflor.dev/feed/rust* and beijaflor.dev/.well-known/webfinger*.</dd>
             <dt>Implementation</dt>
             <dd id="spec-impl">Single crate compiled with worker = "=0.8.6" (d1 feature), worker-build 0.8.6, opt-level = "s", lto = true, codegen-units = 1, and wasm-opt. Outputs build/index.js (26.6 KB) and build/index_bg.wasm (801 KB).</dd>
             <dt>Constraints / Failure Modes</dt>
@@ -259,7 +259,7 @@
               <h3><span class="adr-id">ADR-01</span>Single-actor ActivityPub + Bluesky XRPC over self-hosted ATProto PDS</h3>
               <span class="adr-status">Accepted</span>
             </div>
-            <p><strong>Context:</strong> Need open federation on a custom domain subpath (<code>beijaflow.dev/feed/rust</code>) with zero always-on compute cost.</p>
+            <p><strong>Context:</strong> Need open federation on a custom domain subpath (<code>beijaflor.dev/feed/rust</code>) with zero always-on compute cost.</p>
             <p><strong>Decision:</strong> Implement a single-actor ActivityPub server in Workers + D1 and optionally mirror posts to a standard Bluesky account via XRPC app password.</p>
             <div class="table-wrap" style="margin-top: 10px;">
               <table>
@@ -319,7 +319,7 @@
               <h3><span class="adr-id">ADR-04</span>Split <code>Cfg::path</code> (relative) vs <code>Cfg::url</code> (canonical)</h3>
               <span class="adr-status">Accepted</span>
             </div>
-            <p><strong>Decision:</strong> Browser hrefs, asset paths, form actions, and <code>303</code> redirects use <code>Cfg::path</code> (<code>/feed/rust/...</code>). ActivityPub IDs, WebFinger links, Atom <code>&lt;id&gt;</code>, and <code>og:url</code> use <code>Cfg::url</code> (<code>https://beijaflow.dev/feed/rust/...</code>).</p>
+            <p><strong>Decision:</strong> Browser hrefs, asset paths, form actions, and <code>303</code> redirects use <code>Cfg::path</code> (<code>/feed/rust/...</code>). ActivityPub IDs, WebFinger links, Atom <code>&lt;id&gt;</code>, and <code>og:url</code> use <code>Cfg::url</code> (<code>https://beijaflor.dev/feed/rust/...</code>).</p>
             <p><strong>Consequence:</strong> Local <code>wrangler dev</code> (<code>http://127.0.0.1:8787</code>) works without redirecting to production while keeping federated identifiers immutable.</p>
           </article>
         </div>
@@ -469,26 +469,26 @@ site_name:   og:site_name → host (stripped "www.")</code></pre>
           <div class="tabpanels">
             <div role="tabpanel" id="panel-wf" aria-labelledby="tab-wf" tabindex="0">
               <div class="panel-inner">
-                <pre><code>GET /.well-known/webfinger?resource=acct:rust@beijaflow.dev HTTP/1.1
+                <pre><code>GET /.well-known/webfinger?resource=acct:rust@beijaflor.dev HTTP/1.1
 Content-Type: application/jrd+json; charset=utf-8
 Access-Control-Allow-Origin: *
 
 {
-  "subject": "acct:rust@beijaflow.dev",
+  "subject": "acct:rust@beijaflor.dev",
   "aliases": [
-    "https://beijaflow.dev/feed/rust/actor",
-    "https://beijaflow.dev/feed/rust"
+    "https://beijaflor.dev/feed/rust/actor",
+    "https://beijaflor.dev/feed/rust"
   ],
   "links": [
     {
       "rel": "self",
       "type": "application/activity+json",
-      "href": "https://beijaflow.dev/feed/rust/actor"
+      "href": "https://beijaflor.dev/feed/rust/actor"
     },
     {
       "rel": "http://webfinger.net/rel/profile-page",
       "type": "text/html",
-      "href": "https://beijaflow.dev/feed/rust"
+      "href": "https://beijaflor.dev/feed/rust"
     }
   ]
 }</code></pre>
@@ -512,20 +512,20 @@ Access-Control-Allow-Origin: *
       "Hashtag": "as:Hashtag"
     }
   ],
-  "id": "https://beijaflow.dev/feed/rust/actor",
+  "id": "https://beijaflor.dev/feed/rust/actor",
   "type": "Person",
   "preferredUsername": "rust",
-  "inbox": "https://beijaflow.dev/feed/rust/inbox",
-  "outbox": "https://beijaflow.dev/feed/rust/outbox",
-  "followers": "https://beijaflow.dev/feed/rust/followers",
-  "following": "https://beijaflow.dev/feed/rust/following",
-  "endpoints": { "sharedInbox": "https://beijaflow.dev/feed/rust/inbox" },
+  "inbox": "https://beijaflor.dev/feed/rust/inbox",
+  "outbox": "https://beijaflor.dev/feed/rust/outbox",
+  "followers": "https://beijaflor.dev/feed/rust/followers",
+  "following": "https://beijaflor.dev/feed/rust/following",
+  "endpoints": { "sharedInbox": "https://beijaflor.dev/feed/rust/inbox" },
   "manuallyApprovesFollowers": false,
   "discoverable": true,
   "indexable": true,
   "publicKey": {
-    "id": "https://beijaflow.dev/feed/rust/actor#main-key",
-    "owner": "https://beijaflow.dev/feed/rust/actor",
+    "id": "https://beijaflor.dev/feed/rust/actor#main-key",
+    "owner": "https://beijaflor.dev/feed/rust/actor",
     "publicKeyPem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
   }
 }</code></pre>
@@ -536,24 +536,24 @@ Access-Control-Allow-Origin: *
               <div class="panel-inner">
                 <pre><code>{
   "@context": [ "...same as actor..." ],
-  "id": "https://beijaflow.dev/feed/rust/links/abc123/activity",
+  "id": "https://beijaflor.dev/feed/rust/links/abc123/activity",
   "type": "Create",
-  "actor": "https://beijaflow.dev/feed/rust/actor",
+  "actor": "https://beijaflor.dev/feed/rust/actor",
   "published": "2026-12-24T00:00:00.000Z",
   "to": ["https://www.w3.org/ns/activitystreams#Public"],
-  "cc": ["https://beijaflow.dev/feed/rust/followers"],
+  "cc": ["https://beijaflor.dev/feed/rust/followers"],
   "object": {
-    "id": "https://beijaflow.dev/feed/rust/links/abc123",
+    "id": "https://beijaflor.dev/feed/rust/links/abc123",
     "type": "Note",
-    "attributedTo": "https://beijaflow.dev/feed/rust/actor",
+    "attributedTo": "https://beijaflor.dev/feed/rust/actor",
     "content": "&lt;p&gt;Title&lt;/p&gt;&lt;p&gt;&lt;a href=\"https://...\" rel=\"nofollow noopener noreferrer\" target=\"_blank\"&gt;https://...&lt;/a&gt;&lt;/p&gt;",
-    "url": "https://beijaflow.dev/feed/rust/links/abc123",
+    "url": "https://beijaflor.dev/feed/rust/links/abc123",
     "sensitive": false,
     "tag": [
       {
         "type": "Hashtag",
         "name": "#async",
-        "href": "https://beijaflow.dev/feed/rust/tags/async"
+        "href": "https://beijaflor.dev/feed/rust/tags/async"
       }
     ]
   }
@@ -568,7 +568,7 @@ Content-Type: application/activity+json
 Accept: application/activity+json, application/ld+json
 Date: Thu, 24 Dec 2026 14:52:00 GMT
 Digest: SHA-256=&lt;base64-sha256-of-body&gt;
-Signature: keyId="https://beijaflow.dev/feed/rust/actor#main-key",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="&lt;base64-rsa-sig&gt;"
+Signature: keyId="https://beijaflor.dev/feed/rust/actor#main-key",algorithm="rsa-sha256",headers="(request-target) host date digest",signature="&lt;base64-rsa-sig&gt;"
 
 # Signing string
 (request-target): post /inbox
@@ -898,7 +898,7 @@ npx wrangler d1 migrations apply rust-feed --local
 cargo test &amp;&amp; worker-build --release               # runs 8 unit tests + builds build/index.{js,_bg.wasm}
 npx wrangler dev --port 8787
 
-# Production deployment (beijaflow.dev/feed/rust)
+# Production deployment (beijaflor.dev/feed/rust)
 npx wrangler d1 create rust-feed                   # paste database_id into wrangler.jsonc
 npx wrangler d1 migrations apply rust-feed --remote
 npx wrangler secret put PRIVATE_KEY_PEM &lt; keys/private.pem
@@ -906,7 +906,7 @@ npx wrangler secret put PUBLIC_KEY_PEM  &lt; keys/public.pem
 # Optional Bluesky cross-posting:
 npx wrangler secret put BSKY_HANDLE
 npx wrangler secret put BSKY_APP_PASSWORD
-# Configure Cloudflare Access app on beijaflow.dev/feed/rust/admin* and set ACCESS_TEAM_DOMAIN / ACCESS_AUD
+# Configure Cloudflare Access app on beijaflor.dev/feed/rust/admin* and set ACCESS_TEAM_DOMAIN / ACCESS_AUD
 npx wrangler deploy</code></pre>
 
         <ul class="limits-list">
@@ -919,11 +919,11 @@ npx wrangler deploy</code></pre>
       </section>
 
       <footer class="doc-footer">
-        <span>rust-feed · @rust@beijaflow.dev · docs/index.html</span>
+        <span>rust-feed · @rust@beijaflor.dev · docs/index.html</span>
         <div>
           <a href="#overview">Top</a> ·
-          <a href="https://beijaflow.dev/feed/rust" target="_blank" rel="noopener">Live Feed</a> ·
-          <a href="https://beijaflow.dev/feed/rust/feed.atom" target="_blank" rel="noopener">Atom</a>
+          <a href="https://beijaflor.dev/feed/rust" target="_blank" rel="noopener">Live Feed</a> ·
+          <a href="https://beijaflor.dev/feed/rust/feed.atom" target="_blank" rel="noopener">Atom</a>
         </div>
       </footer>
     </main>

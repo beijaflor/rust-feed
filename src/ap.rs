@@ -285,7 +285,7 @@ mod tests {
 
     fn test_cfg() -> Cfg {
         Cfg {
-            domain: "beijaflow.dev".into(),
+            domain: "beijaflor.dev".into(),
             base: "/feed/rust".into(),
             username: "rust".into(),
             display_name: "Rust Links".into(),
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(n["tag"][0]["type"], "Hashtag");
         assert_eq!(n["tag"][0]["name"], "#async");
         assert_eq!(c["type"], "Create");
-        assert_eq!(c["object"]["id"], "https://beijaflow.dev/feed/rust/links/abc123");
+        assert_eq!(c["object"]["id"], "https://beijaflor.dev/feed/rust/links/abc123");
     }
 
     #[test]
@@ -332,8 +332,8 @@ mod tests {
         let cfg = test_cfg();
         let d = delete_activity(&cfg, "abc123");
         assert_eq!(d["type"], "Delete");
-        assert_eq!(d["actor"], "https://beijaflow.dev/feed/rust/actor");
+        assert_eq!(d["actor"], "https://beijaflor.dev/feed/rust/actor");
         assert_eq!(d["object"]["type"], "Tombstone");
-        assert_eq!(d["object"]["id"], "https://beijaflow.dev/feed/rust/links/abc123");
+        assert_eq!(d["object"]["id"], "https://beijaflor.dev/feed/rust/links/abc123");
     }
 }

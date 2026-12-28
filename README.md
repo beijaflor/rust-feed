@@ -1,12 +1,12 @@
-# Rust Links (`@rust@beijaflow.dev`)
+# Rust Links (`@rust@beijaflor.dev`)
 
 A personal, federated link feed about Rust built in **Rust** for **Cloudflare Workers** + **D1** (fits on Cloudflare's free plan).
 
-- **Public browser UI** at `https://beijaflow.dev/feed/rust` with OpenGraph preview cards, permalinks, and tag filtering.
-- **ActivityPub federation** (`@rust@beijaflow.dev`) via WebFinger, Actor, Outbox (paginated `OrderedCollection`), Followers count, Following, Inbox (`Follow`/`Undo`/`Delete` with HTTP Signatures), and hashtags.
-- **Atom feed** at `https://beijaflow.dev/feed/rust/feed.atom`.
+- **Public browser UI** at `https://beijaflor.dev/feed/rust` with OpenGraph preview cards, permalinks, and tag filtering.
+- **ActivityPub federation** (`@rust@beijaflor.dev`) via WebFinger, Actor, Outbox (paginated `OrderedCollection`), Followers count, Following, Inbox (`Follow`/`Undo`/`Delete` with HTTP Signatures), and hashtags.
+- **Atom feed** at `https://beijaflor.dev/feed/rust/feed.atom`.
 - **Private memos** stored in a separate D1 `memos` table that public queries never select and ActivityPub activities never include.
-- **Admin UI** at `https://beijaflow.dev/feed/rust/admin` protected by Cloudflare Zero Trust Access (JWT verified with WebCrypto).
+- **Admin UI** at `https://beijaflor.dev/feed/rust/admin` protected by Cloudflare Zero Trust Access (JWT verified with WebCrypto).
 - **Optional Bluesky cross-posting** via ATProto XRPC using an app password (no PDS required).
 
 ## Architecture
@@ -14,7 +14,7 @@ A personal, federated link feed about Rust built in **Rust** for **Cloudflare Wo
 | File | Responsibility |
 | --- | --- |
 | [Cargo.toml](Cargo.toml) | Crate manifest (`worker = "=0.8.6"` with `d1` feature, `cdylib` + `rlib`). |
-| [wrangler.jsonc](wrangler.jsonc) | Worker routes (`beijaflow.dev/feed/rust*` and `beijaflow.dev/.well-known/webfinger*`), D1 binding, public vars. |
+| [wrangler.jsonc](wrangler.jsonc) | Worker routes (`beijaflor.dev/feed/rust*` and `beijaflor.dev/.well-known/webfinger*`), D1 binding, public vars. |
 | [migrations/0001_init.sql](migrations/0001_init.sql) | D1 schema (`links`, private `memos`, `followers`). |
 | `src/lib.rs` | Request router and admin handlers. |
 | `src/ap.rs` | WebFinger, Actor, Note/Create/Delete activities, Outbox, Inbox, follower delivery. |
@@ -51,13 +51,13 @@ Useful local URLs:
 - Public feed: `http://localhost:8787/feed/rust`
 - Admin UI: `http://localhost:8787/feed/rust/admin`
 - Atom feed: `http://localhost:8787/feed/rust/feed.atom`
-- WebFinger: `http://localhost:8787/.well-known/webfinger?resource=acct:rust@beijaflow.dev`
+- WebFinger: `http://localhost:8787/.well-known/webfinger?resource=acct:rust@beijaflor.dev`
 
-## Production Deployment (`beijaflow.dev/feed/rust`)
+## Production Deployment (`beijaflor.dev/feed/rust`)
 
-The Worker attaches only two routes, leaving the rest of `beijaflow.dev` untouched:
-- `beijaflow.dev/feed/rust*`
-- `beijaflow.dev/.well-known/webfinger*`
+The Worker attaches only two routes, leaving the rest of `beijaflor.dev` untouched:
+- `beijaflor.dev/feed/rust*`
+- `beijaflor.dev/.well-known/webfinger*`
 
 ### 1. Create the D1 database & apply migrations
 
@@ -82,7 +82,7 @@ npx wrangler secret put PUBLIC_KEY_PEM  < keys/public.pem
 
 ### 3. Protect `/feed/rust/admin` with Cloudflare Access
 
-1. In Cloudflare Zero Trust → **Access** → **Applications**, create a **Self-hosted** application protecting `beijaflow.dev/feed/rust/admin*`.
+1. In Cloudflare Zero Trust → **Access** → **Applications**, create a **Self-hosted** application protecting `beijaflor.dev/feed/rust/admin*`.
 2. Add an Allow policy restricted to your email address.
 3. Copy your team domain (`<team>.cloudflareaccess.com`) and Application Audience (AUD) tag into `wrangler.jsonc`:
    - `ACCESS_TEAM_DOMAIN`
@@ -112,10 +112,10 @@ npx wrangler deploy
 
 1. Check WebFinger:
    ```bash
-   curl "https://beijaflow.dev/.well-known/webfinger?resource=acct:rust@beijaflow.dev"
+   curl "https://beijaflor.dev/.well-known/webfinger?resource=acct:rust@beijaflor.dev"
    ```
-2. Search for `@rust@beijaflow.dev` from Mastodon, Misskey, or GoToSocial and follow it.
-3. Publish a link from `https://beijaflow.dev/feed/rust/admin` with a private memo and tags:
+2. Search for `@rust@beijaflor.dev` from Mastodon, Misskey, or GoToSocial and follow it.
+3. Publish a link from `https://beijaflor.dev/feed/rust/admin` with a private memo and tags:
    - Confirm the post arrives for followers with hashtags.
    - Confirm the private memo only appears in `/admin` and never in public HTML, Atom, or ActivityPub responses.
 

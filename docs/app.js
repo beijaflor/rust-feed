@@ -18,7 +18,7 @@
       kind: 'runtime · wasm32-unknown-unknown',
       title: 'Rust Wasm Worker',
       files: ['src/lib.rs', 'Cargo.toml', 'wrangler.jsonc'],
-      interfaces: 'HTTP fetch handler bound to beijaflow.dev/feed/rust* and beijaflow.dev/.well-known/webfinger*.',
+      interfaces: 'HTTP fetch handler bound to beijaflor.dev/feed/rust* and beijaflor.dev/.well-known/webfinger*.',
       impl: 'Single crate compiled with worker = "=0.8.6" (d1 feature), worker-build 0.8.6, opt-level = "s", lto = true, codegen-units = 1, and wasm-opt. Outputs build/index.js (26.6 KB) and build/index_bg.wasm (801 KB).',
       limits: 'No persistent in-memory state across isolates; background fan-out runs inside ctx.waitUntil without durable retries.',
     },

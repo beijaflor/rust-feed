@@ -5,3 +5,13 @@ node_modules/
 .dev.vars
 keys/
 .DS_Store
+
+# Terraform / OpenTofu
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json

@@ -23,7 +23,7 @@ pub async fn fetch(url: &str) -> Result<Card> {
         return Err(rust_err("only http(s) URLs"));
     }
     let h = Headers::new();
-    h.set("user-agent", "Mozilla/5.0 (compatible; rust-feed/0.1; +https://beijaflow.dev/feed/rust)")?;
+    h.set("user-agent", "Mozilla/5.0 (compatible; rust-feed/0.1; +https://beijaflor.dev/feed/rust)")?;
     h.set("accept", "text/html,application/xhtml+xml")?;
     let mut init = RequestInit::new();
     init.with_headers(h);

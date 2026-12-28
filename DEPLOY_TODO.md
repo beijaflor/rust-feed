@@ -1,4 +1,4 @@
-# Deploy Todo: `beijaflow.dev/feed/rust`
+# Deploy Todo: `beijaflor.dev/feed/rust`
 
 Check off each item as you complete it.
 
@@ -42,7 +42,7 @@ Keys were already generated in `keys/` during local setup (re-run `./scripts/gen
 ## 4. Protect `/feed/rust/admin` with Cloudflare Access (free plan)
 
 - [ ] Open **Cloudflare Dashboard → Zero Trust → Access → Applications → Add an application → Self-hosted**.
-- [ ] Set **Application domain** to `beijaflow.dev` and **Path** to `feed/rust/admin*`.
+- [ ] Set **Application domain** to `beijaflor.dev` and **Path** to `feed/rust/admin*`.
 - [ ] Add an **Allow** policy restricted to your email address (e.g., One-time PIN or Google/GitHub login).
 - [ ] Save and copy your **Team Domain** (`<your-team>.cloudflareaccess.com`) and **Application Audience (AUD) Tag**.
 - [ ] Update [wrangler.jsonc](wrangler.jsonc) with:
@@ -62,19 +62,19 @@ Keys were already generated in `keys/` during local setup (re-run `./scripts/gen
 
 ## 6. Deploy
 
-- [ ] Confirm `beijaflow.dev` is an active DNS zone in your Cloudflare account (proxied, orange cloud).
+- [ ] Confirm `beijaflor.dev` is an active DNS zone in your Cloudflare account (proxied, orange cloud).
 - [ ] Deploy the Worker:
   ```bash
   npx wrangler deploy
   ```
-  > Only attaches `beijaflow.dev/feed/rust*` and `beijaflow.dev/.well-known/webfinger*` — the rest of `beijaflow.dev` stays untouched.
+  > Only attaches `beijaflor.dev/feed/rust*` and `beijaflor.dev/.well-known/webfinger*` — the rest of `beijaflor.dev` stays untouched.
 
 ## 7. Verify live
 
-- [ ] Open `https://beijaflow.dev/feed/rust` in a browser.
+- [ ] Open `https://beijaflor.dev/feed/rust` in a browser.
 - [ ] Check WebFinger:
   ```bash
-  curl "https://beijaflow.dev/.well-known/webfinger?resource=acct:rust@beijaflow.dev"
+  curl "https://beijaflor.dev/.well-known/webfinger?resource=acct:rust@beijaflor.dev"
   ```
-- [ ] Open `https://beijaflow.dev/feed/rust/admin`, confirm Cloudflare Access prompts you to log in, and publish a test link with a private memo.
-- [ ] Search `@rust@beijaflow.dev` from Mastodon/Misskey, follow it, and confirm new links arrive (and memos never appear publicly).
+- [ ] Open `https://beijaflor.dev/feed/rust/admin`, confirm Cloudflare Access prompts you to log in, and publish a test link with a private memo.
+- [ ] Search `@rust@beijaflor.dev` from Mastodon/Misskey, follow it, and confirm new links arrive (and memos never appear publicly).

@@ -7,13 +7,13 @@
   },
   "routes": [
     {
-      "pattern": "beijaflow.dev/feed/rust*",
-      "zone_name": "beijaflow.dev"
+      "pattern": "beijaflor.dev/feed/rust*",
+      "zone_name": "beijaflor.dev"
     },
-    // WebFinger must live at the domain root so @rust@beijaflow.dev resolves.
+    // WebFinger must live at the domain root so @rust@beijaflor.dev resolves.
     {
-      "pattern": "beijaflow.dev/.well-known/webfinger*",
-      "zone_name": "beijaflow.dev"
+      "pattern": "beijaflor.dev/.well-known/webfinger*",
+      "zone_name": "beijaflor.dev"
     }
   ],
   "build": {
@@ -23,12 +23,12 @@
     {
       "binding": "DB",
       "database_name": "rust-feed",
-      "database_id": "REPLACE_WITH_D1_ID",
+      "database_id": "06a70880-b466-4540-84df-96abdf239af5",
       "migrations_dir": "migrations"
     }
   ],
   "vars": {
-    "DOMAIN": "beijaflow.dev",
+    "DOMAIN": "beijaflor.dev",
     "BASE_PATH": "/feed/rust",
     "USERNAME": "rust",
     "DISPLAY_NAME": "Rust Links",
@@ -37,8 +37,8 @@
     "BSKY_PUBLIC_HANDLE": "",
     "BSKY_SERVICE": "https://bsky.social",
     // Cloudflare Access (Zero Trust) settings protecting /feed/rust/admin
-    "ACCESS_TEAM_DOMAIN": "REPLACE.cloudflareaccess.com",
-    "ACCESS_AUD": "REPLACE_WITH_ACCESS_APP_AUD",
+    "ACCESS_TEAM_DOMAIN": "jolly-field-9c5b.cloudflareaccess.com",
+    "ACCESS_AUD": "177d60a772a77da816e0d0a9038c4def061d5e07a168ea0328afd4347d011776",
     // Optional: restrict admin to this email as well (empty = any Access-authenticated user)
     "ADMIN_EMAIL": ""
   }
