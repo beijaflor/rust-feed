@@ -82,15 +82,18 @@ pub fn parse(html: &str, base: &Url) -> Card {
     let mut m: HashMap<String, String> = HashMap::new();
 
     let mut i = 0;
-    while let Some(p) = lower[i..end].find("<meta") {
+    while i < end {
+        let Some(p) = lower[i..end].find("<meta") else { break };
         let s = i + p;
         let Some(e) = lower[s..].find('>').map(|x| s + x) else { break };
-        let attrs = parse_attrs(&html[s + 5..e]);
-        let key = attrs.get("property").or_else(|| attrs.get("name"));
-        if let (Some(k), Some(c)) = (key, attrs.get("content")) {
-            m.entry(k.to_ascii_lowercase()).or_insert_with(|| decode(c).trim().to_string());
+        if s + 5 <= e {
+            let attrs = parse_attrs(&html[s + 5..e]);
+            let key = attrs.get("property").or_else(|| attrs.get("name"));
+            if let (Some(k), Some(c)) = (key, attrs.get("content")) {
+                m.entry(k.to_ascii_lowercase()).or_insert_with(|| decode(c).trim().to_string());
+            }
         }
-        i = e;
+        i = e + 1;
     }
 
     let pick = |keys: &[&str]| keys.iter().find_map(|k| m.get(*k).filter(|v| !v.is_empty()).cloned());
@@ -175,7 +178,7 @@ fn decode(s: &str) -> String {
     while let Some(p) = rest.find('&') {
         out.push_str(&rest[..p]);
         rest = &rest[p..];
-        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+        let Some(semi) = rest.find(';').filter(|&pos| pos < 12) else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -232,5 +235,15 @@ mod tests {
         let html = "<head><title>It&#39;s &#x2014; ok</title></head>";
         let c = parse(html, &Url::parse("https://x.dev/").unwrap());
         assert_eq!(c.title, "It's — ok");
+    }
+
+    #[test]
+    fn decodes_ampersand_before_multibyte_utf8() {
+        let html = r#"<head><meta property="og:title" content="Rust &amp; 日本語 & 文字列入門"></head>"#;
+        let c = parse(html, &Url::parse("https://x.dev/").unwrap());
+        assert_eq!(c.title, "Rust & 日本語 & 文字列入門");
+
+        let malformed = r#"<head><meta property="og:title" content="ok"</head><body>></body>"#;
+        let _ = parse(malformed, &Url::parse("https://x.dev/").unwrap());
     }
 }
