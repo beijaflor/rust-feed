@@ -34,50 +34,108 @@ fn ov(o: &Option<String>) -> JsValue {
     o.as_deref().map(JsValue::from).unwrap_or(JsValue::NULL)
 }
 
-/// Public listing — never selects memos.
-pub async fn list(db: &D1Database, tag: Option<&str>, limit: u32) -> Result<Vec<Link>> {
-    list_page(db, tag, limit, 0).await
+pub fn make_cursor(l: &Link) -> String {
+    format!("{}|{}", l.created_at, l.id)
 }
 
-/// Paginated public listing — never selects memos.
-pub async fn list_page(
+pub fn parse_cursor(raw: &str) -> Option<(&str, &str)> {
+    let (ts, id) = raw.split_once('|')?;
+    if ts.is_empty() || id.is_empty() {
+        None
+    } else {
+        Some((ts, id))
+    }
+}
+
+/// Public listing — never selects memos.
+pub async fn list(db: &D1Database, tag: Option<&str>, limit: u32) -> Result<Vec<Link>> {
+    Ok(list_cursor(db, tag, None, limit).await?.0)
+}
+
+/// Keyset cursor public listing — never selects memos.
+/// Returns `(rows, next_cursor)` where `next_cursor` is `Some` when older rows remain.
+pub async fn list_cursor(
     db: &D1Database,
     tag: Option<&str>,
+    before: Option<(&str, &str)>,
     limit: u32,
-    offset: u32,
-) -> Result<Vec<Link>> {
-    let stmt = match tag {
-        Some(t) => db
+) -> Result<(Vec<Link>, Option<String>)> {
+    let fetch_n = (limit.saturating_add(1)) as f64;
+    let stmt = match (tag, before) {
+        (Some(t), Some((ts, id))) => db
             .prepare(format!(
-                "SELECT {COLS} FROM links l WHERE l.tags LIKE ?1 ORDER BY l.created_at DESC LIMIT ?2 OFFSET ?3"
+                "SELECT {COLS} FROM links l \
+                 WHERE l.tags LIKE ?1 AND (l.created_at < ?2 OR (l.created_at = ?2 AND l.id < ?3)) \
+                 ORDER BY l.created_at DESC, l.id DESC LIMIT ?4"
             ))
             .bind(&[
                 format!("% {t} %").into(),
-                (limit as f64).into(),
-                (offset as f64).into(),
+                ts.into(),
+                id.into(),
+                fetch_n.into(),
             ])?,
-        None => db
+        (Some(t), None) => db
             .prepare(format!(
-                "SELECT {COLS} FROM links l ORDER BY l.created_at DESC LIMIT ?1 OFFSET ?2"
+                "SELECT {COLS} FROM links l WHERE l.tags LIKE ?1 \
+                 ORDER BY l.created_at DESC, l.id DESC LIMIT ?2"
             ))
-            .bind(&[(limit as f64).into(), (offset as f64).into()])?,
+            .bind(&[format!("% {t} %").into(), fetch_n.into()])?,
+        (None, Some((ts, id))) => db
+            .prepare(format!(
+                "SELECT {COLS} FROM links l \
+                 WHERE (l.created_at < ?1 OR (l.created_at = ?1 AND l.id < ?2)) \
+                 ORDER BY l.created_at DESC, l.id DESC LIMIT ?3"
+            ))
+            .bind(&[ts.into(), id.into(), fetch_n.into()])?,
+        (None, None) => db
+            .prepare(format!(
+                "SELECT {COLS} FROM links l ORDER BY l.created_at DESC, l.id DESC LIMIT ?1"
+            ))
+            .bind(&[fetch_n.into()])?,
     };
-    stmt.all().await?.results::<Link>()
+    let mut rows = stmt.all().await?.results::<Link>()?;
+    let next = if rows.len() > limit as usize {
+        rows.truncate(limit as usize);
+        rows.last().map(make_cursor)
+    } else {
+        None
+    };
+    Ok((rows, next))
 }
 
 pub async fn list_admin(db: &D1Database, limit: u32) -> Result<Vec<Link>> {
-    list_admin_page(db, limit, 0).await
+    Ok(list_admin_cursor(db, None, limit).await?.0)
 }
 
-pub async fn list_admin_page(db: &D1Database, limit: u32, offset: u32) -> Result<Vec<Link>> {
-    db.prepare(format!(
-        "SELECT {COLS}, m.body AS memo FROM links l LEFT JOIN memos m ON m.link_id = l.id \
-         ORDER BY l.created_at DESC LIMIT ?1 OFFSET ?2"
-    ))
-    .bind(&[(limit as f64).into(), (offset as f64).into()])?
-    .all()
-    .await?
-    .results::<Link>()
+pub async fn list_admin_cursor(
+    db: &D1Database,
+    before: Option<(&str, &str)>,
+    limit: u32,
+) -> Result<(Vec<Link>, Option<String>)> {
+    let fetch_n = (limit.saturating_add(1)) as f64;
+    let stmt = match before {
+        Some((ts, id)) => db
+            .prepare(format!(
+                "SELECT {COLS}, m.body AS memo FROM links l LEFT JOIN memos m ON m.link_id = l.id \
+                 WHERE (l.created_at < ?1 OR (l.created_at = ?1 AND l.id < ?2)) \
+                 ORDER BY l.created_at DESC, l.id DESC LIMIT ?3"
+            ))
+            .bind(&[ts.into(), id.into(), fetch_n.into()])?,
+        None => db
+            .prepare(format!(
+                "SELECT {COLS}, m.body AS memo FROM links l LEFT JOIN memos m ON m.link_id = l.id \
+                 ORDER BY l.created_at DESC, l.id DESC LIMIT ?1"
+            ))
+            .bind(&[fetch_n.into()])?,
+    };
+    let mut rows = stmt.all().await?.results::<Link>()?;
+    let next = if rows.len() > limit as usize {
+        rows.truncate(limit as usize);
+        rows.last().map(make_cursor)
+    } else {
+        None
+    };
+    Ok((rows, next))
 }
 
 pub async fn get(db: &D1Database, id: &str) -> Result<Option<Link>> {
@@ -198,4 +256,35 @@ pub async fn inboxes(db: &D1Database) -> Result<Vec<String>> {
         .await?
         .results::<Row>()?;
     Ok(rows.into_iter().map(|r| r.inbox).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_cursor() {
+        let l = Link {
+            id: "lb4b8qo0000".into(),
+            url: "https://example.com".into(),
+            title: None,
+            description: None,
+            image: None,
+            site_name: None,
+            tags: String::new(),
+            created_at: "2022-12-01T00:00:00.000Z".into(),
+            bsky_uri: None,
+            memo: None,
+        };
+        let c = make_cursor(&l);
+        assert_eq!(c, "2022-12-01T00:00:00.000Z|lb4b8qo0000");
+        assert_eq!(
+            parse_cursor(&c),
+            Some(("2022-12-01T00:00:00.000Z", "lb4b8qo0000"))
+        );
+        assert_eq!(parse_cursor("missing-sep"), None);
+        assert_eq!(parse_cursor("|only-id"), None);
+        assert_eq!(parse_cursor("only-ts|"), None);
+        assert_eq!(parse_cursor(""), None);
+    }
 }

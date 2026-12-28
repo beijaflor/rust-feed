@@ -5,49 +5,133 @@ use worker::*;
 
 const CSS: &str = include_str!("style.css");
 const AVATAR: &[u8] = include_bytes!("../assets/avatar.png");
-const PUBLIC_PAGE_SIZE: u32 = 48;
-const ADMIN_PAGE_SIZE: u32 = 50;
+const PUBLIC_CHUNK_SIZE: u32 = 24;
+const ADMIN_CHUNK_SIZE: u32 = 30;
+const ABOVE_FOLD_CARDS: usize = 9;
 
-fn page_param(url: &Url) -> u32 {
+fn query_param(url: &Url, key: &str) -> Option<String> {
     url.query_pairs()
-        .find(|(k, _)| k == "page")
-        .and_then(|(_, v)| v.parse::<u32>().ok())
-        .filter(|&p| p >= 1)
-        .unwrap_or(1)
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
 }
 
-fn pager(base_path: &str, page: u32, total_items: u32, page_size: u32) -> String {
-    let total_pages = total_items.div_ceil(page_size).max(1);
-    if total_pages <= 1 {
-        return String::new();
+fn is_partial(url: &Url) -> bool {
+    query_param(url, "partial").as_deref() == Some("1")
+}
+
+fn pct_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push('%');
+                out.push_str(&format!("{b:02X}"));
+            }
+        }
     }
-    let page = page.clamp(1, total_pages);
-    let prev = if page > 1 {
-        let href = if page == 2 {
-            base_path.to_string()
-        } else {
-            format!("{base_path}?page={}", page - 1)
-        };
-        format!(r#"<a class="pager-btn" href="{}">← Newer</a>"#, esc(&href))
-    } else {
-        r#"<span class="pager-btn disabled" aria-disabled="true">← Newer</span>"#.to_string()
-    };
-    let next = if page < total_pages {
-        let href = format!("{base_path}?page={}", page + 1);
-        format!(r#"<a class="pager-btn" href="{}">Older →</a>"#, esc(&href))
-    } else {
-        r#"<span class="pager-btn disabled" aria-disabled="true">Older →</span>"#.to_string()
-    };
-    format!(
-        r#"<nav class="pager" aria-label="Pagination">{prev}<span class="pager-info">Page {page} of {total_pages}</span>{next}</nav>"#
-    )
+    out
 }
 
-const COPY_JS: &str = r#"<script>
+fn more_sentinel(base_path: &str, target_selector: &str, next: Option<&str>, total: u32) -> String {
+    match next {
+        Some(cursor) => {
+            let fallback = format!("{base_path}?before={}", pct_encode(cursor));
+            format!(
+                r#"<div class="feed-more" data-endpoint="{}" data-target="{}" data-next="{}" aria-live="polite"><a class="pager-btn more-btn" href="{}">Load older links →</a><span class="more-status" hidden>Loading…</span></div>"#,
+                esc(base_path),
+                esc(target_selector),
+                esc(cursor),
+                esc(&fallback),
+            )
+        }
+        None if total > 0 => format!(
+            r#"<div class="feed-more done" aria-live="polite"><span class="more-status">End of feed · {total} links</span></div>"#
+        ),
+        None => String::new(),
+    }
+}
+
+fn partial_json(html: String, next: Option<String>, private: bool) -> Result<Response> {
+    let body = serde_json::json!({ "html": html, "next": next }).to_string();
+    let mut r = typed(body, "application/json; charset=utf-8")?;
+    if private {
+        r.headers_mut().set("cache-control", "private, no-store")?;
+    }
+    Ok(r)
+}
+
+const SCRIPT_JS: &str = r#"<script>
 document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(b.dataset.copy);b.classList.add('copied');
   setTimeout(()=>b.classList.remove('copied'),1400);}catch(e){}
 }));
+(()=>{
+  const el=document.querySelector('.feed-more[data-next]');
+  if(!el)return;
+  const endpoint=el.dataset.endpoint;
+  const target=document.querySelector(el.dataset.target);
+  const btn=el.querySelector('.more-btn');
+  const status=el.querySelector('.more-status');
+  if(!target||!btn||!status)return;
+  let next=el.dataset.next;
+  let busy=false;
+  let observer=null;
+  const observe=()=>{
+    if('IntersectionObserver' in window&&!observer){
+      observer=new IntersectionObserver(entries=>{
+        if(entries.some(e=>e.isIntersecting))loadMore();
+      },{rootMargin:'600px 0px'});
+      observer.observe(el);
+    }
+  };
+  const stop=()=>{if(observer){observer.disconnect();observer=null;}};
+  async function loadMore(){
+    if(busy||!next)return;
+    busy=true;
+    status.textContent='Loading…';
+    status.hidden=false;
+    btn.hidden=true;
+    try{
+      const r=await fetch(endpoint+'?partial=1&before='+encodeURIComponent(next),{
+        credentials:'same-origin',
+        headers:{'Accept':'application/json'}
+      });
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const data=await r.json();
+      if(data.html)target.insertAdjacentHTML('beforeend',data.html);
+      next=data.next||'';
+      if(next){
+        btn.textContent='Load older links →';
+        btn.href=endpoint+'?before='+encodeURIComponent(next);
+        btn.hidden=false;
+        status.hidden=true;
+      }else{
+        stop();
+        el.classList.add('done');
+        btn.remove();
+        status.textContent='All links loaded';
+        status.hidden=false;
+      }
+    }catch(e){
+      stop();
+      btn.textContent='Retry loading more';
+      btn.hidden=false;
+      status.textContent='Could not load more links';
+      status.hidden=false;
+    }finally{
+      busy=false;
+    }
+  }
+  btn.addEventListener('click',e=>{
+    e.preventDefault();
+    observe();
+    loadMore();
+  });
+  observe();
+})();
 </script>"#;
 
 pub fn css() -> Result<Response> {
@@ -87,11 +171,11 @@ fn layout(cfg: &Cfg, title: &str, desc: &str, head: &str, body: &str) -> String 
         d = esc(desc),
         name = esc(&cfg.display_name),
         base = esc(&cfg.path("")),
-        js = COPY_JS,
+        js = SCRIPT_JS,
     )
 }
 
-fn card(cfg: &Cfg, l: &db::Link, big: bool) -> String {
+fn card(cfg: &Cfg, l: &db::Link, big: bool, deferred: bool) -> String {
     let url = esc(&l.url);
     let thumb = match l.image.as_deref().filter(|s| !s.is_empty()) {
         Some(i) => format!(
@@ -111,8 +195,15 @@ fn card(cfg: &Cfg, l: &db::Link, big: bool) -> String {
         .iter()
         .map(|t| format!(r#"<a class="tag" href="{}">#{}</a>"#, esc(&cfg.path(&format!("/tags/{t}"))), esc(t)))
         .collect();
+    let cls = if big {
+        "card card-big"
+    } else if deferred {
+        "card card-deferred"
+    } else {
+        "card"
+    };
     format!(
-        r#"<article class="card{big}" id="l-{id}">
+        r#"<article class="{cls}" id="l-{id}">
   {thumb}
   <div class="body">
     <div class="meta"><span class="site">{site}</span><time datetime="{ts}">{date}</time></div>
@@ -121,7 +212,6 @@ fn card(cfg: &Cfg, l: &db::Link, big: bool) -> String {
     <div class="row"><div class="tags">{tags}</div><a class="perma" href="{perma}" aria-label="Permalink">↗</a></div>
   </div>
 </article>"#,
-        big = if big { " card-big" } else { "" },
         id = esc(&l.id),
         site = esc(l.site_name.as_deref().unwrap_or("")),
         ts = esc(&l.created_at),
@@ -169,15 +259,18 @@ pub async fn index(env: &Env, cfg: &Cfg, tag: Option<&str>, url: &Url) -> Result
     let tag = tag
         .map(|t| parse_tags(t).into_iter().next().unwrap_or_default())
         .filter(|t| !t.is_empty());
+    let before = query_param(url, "before");
+    let cursor = before.as_deref().and_then(db::parse_cursor);
+    let (links, next) = db::list_cursor(&db, tag.as_deref(), cursor, PUBLIC_CHUNK_SIZE).await?;
+    if is_partial(url) {
+        let html: String = links.iter().map(|l| card(cfg, l, false, true)).collect();
+        return partial_json(html, next, false);
+    }
     let total_all = db::count(&db, "links").await?;
     let filtered_total = match tag.as_deref() {
         Some(t) => db::count_tag(&db, t).await?,
         None => total_all,
     };
-    let total_pages = filtered_total.div_ceil(PUBLIC_PAGE_SIZE).max(1);
-    let page = page_param(url).min(total_pages);
-    let offset = (page - 1) * PUBLIC_PAGE_SIZE;
-    let links = db::list_page(&db, tag.as_deref(), PUBLIC_PAGE_SIZE, offset).await?;
     let heading = match &tag {
         Some(t) => format!(
             r#"<div class="filter">Showing <span class="tag tag-on">#{}</span> ({filtered_total}) <a href="{}">clear</a></div>"#,
@@ -189,15 +282,19 @@ pub async fn index(env: &Env, cfg: &Cfg, tag: Option<&str>, url: &Url) -> Result
     let cards: String = if links.is_empty() {
         r#"<p class="empty">No links yet. Check back soon.</p>"#.into()
     } else {
-        links.iter().map(|l| card(cfg, l, false)).collect()
+        links
+            .iter()
+            .enumerate()
+            .map(|(i, l)| card(cfg, l, false, i >= ABOVE_FOLD_CARDS))
+            .collect()
     };
-    let pager_base = match tag.as_deref() {
+    let base_path = match tag.as_deref() {
         Some(t) => cfg.path(&format!("/tags/{t}")),
         None => cfg.path(""),
     };
-    let nav = pager(&pager_base, page, filtered_total, PUBLIC_PAGE_SIZE);
+    let more = more_sentinel(&base_path, ".grid", next.as_deref(), filtered_total);
     let body = format!(
-        r#"{}<main class="wrap">{heading}<div class="grid">{cards}</div>{nav}</main>"#,
+        r#"{}<main class="wrap">{heading}<div class="grid">{cards}</div>{more}</main>"#,
         hero(cfg, total_all)
     );
     let head = format!(
@@ -241,7 +338,7 @@ pub async fn link_page(env: &Env, cfg: &Cfg, id: &str) -> Result<Response> {
     let body = format!(
         r#"<main class="wrap narrow"><a class="back" href="{}">← all links</a>{}<a class="cta" id="visit-link" href="{}" target="_blank" rel="noopener">Visit link →</a></main>"#,
         esc(&cfg.path("")),
-        card(cfg, &l, true),
+        card(cfg, &l, true, false),
         esc(&l.url)
     );
     Response::from_html(layout(
@@ -293,19 +390,9 @@ fn admin_shell(cfg: &Cfg, title: &str, inner: &str) -> Result<Response> {
     Ok(r)
 }
 
-pub async fn admin(env: &Env, cfg: &Cfg, url: &Url) -> Result<Response> {
-    let db = env.d1("DB")?;
-    let total_links = db::count(&db, "links").await?;
-    let total_pages = total_links.div_ceil(ADMIN_PAGE_SIZE).max(1);
-    let page = page_param(url).min(total_pages);
-    let offset = (page - 1) * ADMIN_PAGE_SIZE;
-    let links = db::list_admin_page(&db, ADMIN_PAGE_SIZE, offset).await?;
-    let followers = db::count(&db, "followers").await?;
-    let items: String = links
-        .iter()
-        .map(|l| {
-            format!(
-                r#"<div class="adminitem">{card}
+fn admin_item(cfg: &Cfg, l: &db::Link, deferred: bool) -> String {
+    format!(
+        r#"<div class="adminitem">{card}
 <form method="post" action="{b}/admin/links/{id}/memo" class="memo">
   <label for="memo-{id}">🔒 Private memo</label>
   <textarea id="memo-{id}" name="memo" rows="2" placeholder="Only you can see this.">{memo}</textarea>
@@ -314,15 +401,31 @@ pub async fn admin(env: &Env, cfg: &Cfg, url: &Url) -> Result<Response> {
 <form method="post" action="{b}/admin/links/{id}/delete" onsubmit="return confirm('Delete this link everywhere (fediverse + Bluesky)?')">
   <button type="submit" class="danger" id="delete-{id}">Delete</button>{bsky}
 </form></div>"#,
-                card = card(cfg, l, false),
-                b = esc(&cfg.path("")),
-                id = esc(&l.id),
-                memo = esc(l.memo.as_deref().unwrap_or("")),
-                bsky = if l.bsky_uri.is_some() { r#" <span class="muted">· on Bluesky</span>"# } else { "" },
-            )
-        })
+        card = card(cfg, l, false, deferred),
+        b = esc(&cfg.path("")),
+        id = esc(&l.id),
+        memo = esc(l.memo.as_deref().unwrap_or("")),
+        bsky = if l.bsky_uri.is_some() { r#" <span class="muted">· on Bluesky</span>"# } else { "" },
+    )
+}
+
+pub async fn admin(env: &Env, cfg: &Cfg, url: &Url) -> Result<Response> {
+    let db = env.d1("DB")?;
+    let before = query_param(url, "before");
+    let cursor = before.as_deref().and_then(db::parse_cursor);
+    let (links, next) = db::list_admin_cursor(&db, cursor, ADMIN_CHUNK_SIZE).await?;
+    if is_partial(url) {
+        let html: String = links.iter().map(|l| admin_item(cfg, l, true)).collect();
+        return partial_json(html, next, true);
+    }
+    let total_links = db::count(&db, "links").await?;
+    let followers = db::count(&db, "followers").await?;
+    let items: String = links
+        .iter()
+        .enumerate()
+        .map(|(i, l)| admin_item(cfg, l, i >= ABOVE_FOLD_CARDS))
         .collect();
-    let nav = pager(&cfg.path("/admin"), page, total_links, ADMIN_PAGE_SIZE);
+    let more = more_sentinel(&cfg.path("/admin"), ".adminlist", next.as_deref(), total_links);
     let inner = format!(
         r#"<h1>Add a link</h1>
 <p class="muted">{followers} fediverse followers · {total_links} links</p>
@@ -330,7 +433,7 @@ pub async fn admin(env: &Env, cfg: &Cfg, url: &Url) -> Result<Response> {
   <input type="url" name="url" id="add-url" required placeholder="https://…" autofocus>
   <button type="submit" id="fetch-card">Fetch card</button>
 </form>
-<div class="adminlist">{items}</div>{nav}"#,
+<div class="adminlist">{items}</div>{more}"#,
         b = esc(&cfg.path("")),
     );
     admin_shell(cfg, "Admin", &inner)
@@ -372,31 +475,66 @@ pub fn admin_preview(cfg: &Cfg, c: &Card) -> Result<Response> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn parses_page_param() {
-        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust").unwrap()), 1);
-        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust?page=0").unwrap()), 1);
-        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust?page=abc").unwrap()), 1);
-        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust?page=3").unwrap()), 3);
+    fn sample_cfg() -> Cfg {
+        Cfg {
+            domain: "beijaflor.dev".into(),
+            base: "/feed/rust".into(),
+            username: "rust".into(),
+            display_name: "Rust Links".into(),
+            summary: "Summary".into(),
+            bsky_public: String::new(),
+        }
+    }
+
+    fn sample_link() -> db::Link {
+        db::Link {
+            id: "lb4b8qo0000".into(),
+            url: "https://example.com".into(),
+            title: Some("Example".into()),
+            description: None,
+            image: None,
+            site_name: Some("example.com".into()),
+            tags: " wasm ".into(),
+            created_at: "2022-12-01T00:00:00.000Z".into(),
+            bsky_uri: None,
+            memo: None,
+        }
     }
 
     #[test]
-    fn renders_pager_states() {
-        assert_eq!(pager("/feed/rust", 1, 48, 48), "");
+    fn renders_more_sentinel() {
+        let s = more_sentinel(
+            "/feed/rust",
+            ".grid",
+            Some("2024-12-01T00:00:00.000Z|m49hayo0026"),
+            1074,
+        );
+        assert!(s.contains(r#"data-endpoint="/feed/rust""#));
+        assert!(s.contains(r#"data-target=".grid""#));
+        assert!(s.contains(r#"data-next="2024-12-01T00:00:00.000Z|m49hayo0026""#));
+        assert!(s.contains(r#"href="/feed/rust?before=2024-12-01T00%3A00%3A00.000Z%7Cm49hayo0026""#));
 
-        let p1 = pager("/feed/rust", 1, 120, 48);
-        assert!(p1.contains("Page 1 of 3"));
-        assert!(p1.contains(r#"<span class="pager-btn disabled" aria-disabled="true">← Newer</span>"#));
-        assert!(p1.contains(r#"href="/feed/rust?page=2""#));
+        let done = more_sentinel("/feed/rust", ".grid", None, 42);
+        assert!(done.contains("End of feed · 42 links"));
+        assert!(!done.contains("data-next"));
 
-        let p2 = pager("/feed/rust", 2, 120, 48);
-        assert!(p2.contains("Page 2 of 3"));
-        assert!(p2.contains(r#"href="/feed/rust">← Newer</a>"#));
-        assert!(p2.contains(r#"href="/feed/rust?page=3""#));
+        assert_eq!(more_sentinel("/feed/rust", ".grid", None, 0), "");
+    }
 
-        let p3 = pager("/feed/rust", 3, 120, 48);
-        assert!(p3.contains("Page 3 of 3"));
-        assert!(p3.contains(r#"href="/feed/rust?page=2">← Newer</a>"#));
-        assert!(p3.contains(r#"<span class="pager-btn disabled" aria-disabled="true">Older →</span>"#));
+    #[test]
+    fn card_defers_only_when_not_big() {
+        let cfg = sample_cfg();
+        let l = sample_link();
+        assert!(card(&cfg, &l, false, true).contains(r#"class="card card-deferred""#));
+        assert!(card(&cfg, &l, false, false).contains(r#"class="card""#));
+        assert!(card(&cfg, &l, true, true).contains(r#"class="card card-big""#));
+    }
+
+    #[test]
+    fn parses_query_and_partial_flag() {
+        let u = Url::parse("https://beijaflor.dev/feed/rust?partial=1&before=a%7Cb").unwrap();
+        assert!(is_partial(&u));
+        assert_eq!(query_param(&u, "before").as_deref(), Some("a|b"));
+        assert!(!is_partial(&Url::parse("https://beijaflor.dev/feed/rust").unwrap()));
     }
 }

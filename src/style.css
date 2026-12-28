@@ -104,8 +104,15 @@ h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.05; margin: 12px 0 10px; 
 .foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: 13px; padding: 28px 0 40px; border-top: 1px solid var(--line); }
 .foot a { text-decoration: underline; }
 
-/* pagination */
-.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 28px 0 40px; padding-top: 18px; border-top: 1px solid var(--line); }
+/* infinite scroll & offscreen rendering */
+.card-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 340px;
+}
+.feed-more {
+  display: flex; justify-content: center; align-items: center; gap: 12px;
+  min-height: 56px; margin: 28px 0 40px; padding-top: 18px; border-top: 1px solid var(--line);
+}
 .pager-btn {
   display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 10px;
   font-size: 14px; font-weight: 600; color: var(--text);
@@ -113,8 +120,7 @@ h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.05; margin: 12px 0 10px; 
   transition: border-color .15s, background .15s, transform .15s;
 }
 .pager-btn:hover { border-color: var(--rust); background: rgba(244, 102, 35, .12); transform: translateY(-1px); }
-.pager-btn.disabled { opacity: .38; pointer-events: none; }
-.pager-info { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.more-status { font-size: 13px; color: var(--muted); }
 
 /* admin */
 .admin h1 { font-size: 34px; }
