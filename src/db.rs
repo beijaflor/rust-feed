@@ -36,25 +36,45 @@ fn ov(o: &Option<String>) -> JsValue {
 
 /// Public listing — never selects memos.
 pub async fn list(db: &D1Database, tag: Option<&str>, limit: u32) -> Result<Vec<Link>> {
+    list_page(db, tag, limit, 0).await
+}
+
+/// Paginated public listing — never selects memos.
+pub async fn list_page(
+    db: &D1Database,
+    tag: Option<&str>,
+    limit: u32,
+    offset: u32,
+) -> Result<Vec<Link>> {
     let stmt = match tag {
         Some(t) => db
             .prepare(format!(
-                "SELECT {COLS} FROM links l WHERE l.tags LIKE ?1 ORDER BY l.created_at DESC LIMIT ?2"
+                "SELECT {COLS} FROM links l WHERE l.tags LIKE ?1 ORDER BY l.created_at DESC LIMIT ?2 OFFSET ?3"
             ))
-            .bind(&[format!("% {t} %").into(), (limit as f64).into()])?,
+            .bind(&[
+                format!("% {t} %").into(),
+                (limit as f64).into(),
+                (offset as f64).into(),
+            ])?,
         None => db
-            .prepare(format!("SELECT {COLS} FROM links l ORDER BY l.created_at DESC LIMIT ?1"))
-            .bind(&[(limit as f64).into()])?,
+            .prepare(format!(
+                "SELECT {COLS} FROM links l ORDER BY l.created_at DESC LIMIT ?1 OFFSET ?2"
+            ))
+            .bind(&[(limit as f64).into(), (offset as f64).into()])?,
     };
     stmt.all().await?.results::<Link>()
 }
 
 pub async fn list_admin(db: &D1Database, limit: u32) -> Result<Vec<Link>> {
+    list_admin_page(db, limit, 0).await
+}
+
+pub async fn list_admin_page(db: &D1Database, limit: u32, offset: u32) -> Result<Vec<Link>> {
     db.prepare(format!(
         "SELECT {COLS}, m.body AS memo FROM links l LEFT JOIN memos m ON m.link_id = l.id \
-         ORDER BY l.created_at DESC LIMIT ?1"
+         ORDER BY l.created_at DESC LIMIT ?1 OFFSET ?2"
     ))
-    .bind(&[(limit as f64).into()])?
+    .bind(&[(limit as f64).into(), (offset as f64).into()])?
     .all()
     .await?
     .results::<Link>()
@@ -79,6 +99,15 @@ pub async fn exists_by_url(db: &D1Database, url: &str) -> Result<bool> {
 pub async fn count(db: &D1Database, table: &str) -> Result<u32> {
     let n = db
         .prepare(format!("SELECT COUNT(*) AS n FROM {table}"))
+        .first::<f64>(Some("n"))
+        .await?;
+    Ok(n.unwrap_or(0.0) as u32)
+}
+
+pub async fn count_tag(db: &D1Database, tag: &str) -> Result<u32> {
+    let n = db
+        .prepare("SELECT COUNT(*) AS n FROM links WHERE tags LIKE ?1")
+        .bind(&[format!("% {tag} %").into()])?
         .first::<f64>(Some("n"))
         .await?;
     Ok(n.unwrap_or(0.0) as u32)

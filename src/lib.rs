@@ -94,7 +94,7 @@ async fn route(mut req: Request, env: &Env, ctx: &Context, cfg: &Cfg) -> Result<
 
     match (method, segs.as_slice()) {
         (Method::Get, []) | (Method::Get, ["actor"]) if is_ap => ap::actor(env, cfg),
-        (Method::Get, []) => html::index(env, cfg, None).await,
+        (Method::Get, []) => html::index(env, cfg, None, &url).await,
         (Method::Get, ["actor"]) => redirect(&cfg.path("")),
         (Method::Get, ["style.css"]) => html::css(),
         (Method::Get, ["avatar.png"]) => html::avatar(),
@@ -103,7 +103,7 @@ async fn route(mut req: Request, env: &Env, ctx: &Context, cfg: &Cfg) -> Result<
         (Method::Get, ["followers"]) => ap::followers(env, cfg).await,
         (Method::Get, ["following"]) => ap::following(cfg),
         (Method::Post, ["inbox"]) => ap::inbox(req, env, ctx, cfg).await,
-        (Method::Get, ["tags", tag]) => html::index(env, cfg, Some(tag)).await,
+        (Method::Get, ["tags", tag]) => html::index(env, cfg, Some(tag), &url).await,
         (Method::Get, ["links", id]) if is_ap => ap::note_response(env, cfg, id).await,
         (Method::Get, ["links", id]) => html::link_page(env, cfg, id).await,
         (Method::Get, ["links", id, "activity"]) => ap::create_response(env, cfg, id).await,
@@ -111,7 +111,7 @@ async fn route(mut req: Request, env: &Env, ctx: &Context, cfg: &Cfg) -> Result<
             if !access::is_admin(&req, env).await.unwrap_or(false) {
                 return Response::error("Forbidden — sign in through Cloudflare Access", 403);
             }
-            admin(&mut req, m, tail, env, ctx, cfg).await
+            admin(&mut req, m, tail, env, ctx, cfg, &url).await
         }
         _ => Response::error("Not found", 404),
     }
@@ -124,10 +124,11 @@ async fn admin(
     env: &Env,
     ctx: &Context,
     cfg: &Cfg,
+    url: &Url,
 ) -> Result<Response> {
     let db = env.d1("DB")?;
     match (method, tail) {
-        (Method::Get, []) => html::admin(env, cfg).await,
+        (Method::Get, []) => html::admin(env, cfg, url).await,
         (Method::Get, ["api", "links"]) => api::list(&db, cfg).await,
         (Method::Post, ["api", "links"]) => api::submit(req, &db, env, ctx, cfg).await,
         (Method::Delete, ["api", "links", id]) => api::delete(&db, env, ctx, cfg, id).await,

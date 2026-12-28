@@ -5,6 +5,43 @@ use worker::*;
 
 const CSS: &str = include_str!("style.css");
 const AVATAR: &[u8] = include_bytes!("../assets/avatar.png");
+const PUBLIC_PAGE_SIZE: u32 = 48;
+const ADMIN_PAGE_SIZE: u32 = 50;
+
+fn page_param(url: &Url) -> u32 {
+    url.query_pairs()
+        .find(|(k, _)| k == "page")
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .filter(|&p| p >= 1)
+        .unwrap_or(1)
+}
+
+fn pager(base_path: &str, page: u32, total_items: u32, page_size: u32) -> String {
+    let total_pages = total_items.div_ceil(page_size).max(1);
+    if total_pages <= 1 {
+        return String::new();
+    }
+    let page = page.clamp(1, total_pages);
+    let prev = if page > 1 {
+        let href = if page == 2 {
+            base_path.to_string()
+        } else {
+            format!("{base_path}?page={}", page - 1)
+        };
+        format!(r#"<a class="pager-btn" href="{}">← Newer</a>"#, esc(&href))
+    } else {
+        r#"<span class="pager-btn disabled" aria-disabled="true">← Newer</span>"#.to_string()
+    };
+    let next = if page < total_pages {
+        let href = format!("{base_path}?page={}", page + 1);
+        format!(r#"<a class="pager-btn" href="{}">Older →</a>"#, esc(&href))
+    } else {
+        r#"<span class="pager-btn disabled" aria-disabled="true">Older →</span>"#.to_string()
+    };
+    format!(
+        r#"<nav class="pager" aria-label="Pagination">{prev}<span class="pager-info">Page {page} of {total_pages}</span>{next}</nav>"#
+    )
+}
 
 const COPY_JS: &str = r#"<script>
 document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{
@@ -127,14 +164,23 @@ fn hero(cfg: &Cfg, count: u32) -> String {
     )
 }
 
-pub async fn index(env: &Env, cfg: &Cfg, tag: Option<&str>) -> Result<Response> {
+pub async fn index(env: &Env, cfg: &Cfg, tag: Option<&str>, url: &Url) -> Result<Response> {
     let db = env.d1("DB")?;
-    let tag = tag.map(|t| parse_tags(t).into_iter().next().unwrap_or_default());
-    let links = db::list(&db, tag.as_deref(), 100).await?;
-    let count = db::count(&db, "links").await?;
+    let tag = tag
+        .map(|t| parse_tags(t).into_iter().next().unwrap_or_default())
+        .filter(|t| !t.is_empty());
+    let total_all = db::count(&db, "links").await?;
+    let filtered_total = match tag.as_deref() {
+        Some(t) => db::count_tag(&db, t).await?,
+        None => total_all,
+    };
+    let total_pages = filtered_total.div_ceil(PUBLIC_PAGE_SIZE).max(1);
+    let page = page_param(url).min(total_pages);
+    let offset = (page - 1) * PUBLIC_PAGE_SIZE;
+    let links = db::list_page(&db, tag.as_deref(), PUBLIC_PAGE_SIZE, offset).await?;
     let heading = match &tag {
         Some(t) => format!(
-            r#"<div class="filter">Showing <span class="tag tag-on">#{}</span> <a href="{}">clear</a></div>"#,
+            r#"<div class="filter">Showing <span class="tag tag-on">#{}</span> ({filtered_total}) <a href="{}">clear</a></div>"#,
             esc(t),
             esc(&cfg.path(""))
         ),
@@ -145,7 +191,15 @@ pub async fn index(env: &Env, cfg: &Cfg, tag: Option<&str>) -> Result<Response> 
     } else {
         links.iter().map(|l| card(cfg, l, false)).collect()
     };
-    let body = format!(r#"{}<main class="wrap">{heading}<div class="grid">{cards}</div></main>"#, hero(cfg, count));
+    let pager_base = match tag.as_deref() {
+        Some(t) => cfg.path(&format!("/tags/{t}")),
+        None => cfg.path(""),
+    };
+    let nav = pager(&pager_base, page, filtered_total, PUBLIC_PAGE_SIZE);
+    let body = format!(
+        r#"{}<main class="wrap">{heading}<div class="grid">{cards}</div>{nav}</main>"#,
+        hero(cfg, total_all)
+    );
     let head = format!(
         r#"<link rel="alternate" type="application/activity+json" href="{a}"><meta property="og:title" content="{n}"><meta property="og:description" content="{s}"><meta property="og:image" content="{i}"><meta name="fediverse:creator" content="{h}">"#,
         a = esc(&cfg.actor_id()),
@@ -239,9 +293,13 @@ fn admin_shell(cfg: &Cfg, title: &str, inner: &str) -> Result<Response> {
     Ok(r)
 }
 
-pub async fn admin(env: &Env, cfg: &Cfg) -> Result<Response> {
+pub async fn admin(env: &Env, cfg: &Cfg, url: &Url) -> Result<Response> {
     let db = env.d1("DB")?;
-    let links = db::list_admin(&db, 200).await?;
+    let total_links = db::count(&db, "links").await?;
+    let total_pages = total_links.div_ceil(ADMIN_PAGE_SIZE).max(1);
+    let page = page_param(url).min(total_pages);
+    let offset = (page - 1) * ADMIN_PAGE_SIZE;
+    let links = db::list_admin_page(&db, ADMIN_PAGE_SIZE, offset).await?;
     let followers = db::count(&db, "followers").await?;
     let items: String = links
         .iter()
@@ -264,16 +322,16 @@ pub async fn admin(env: &Env, cfg: &Cfg) -> Result<Response> {
             )
         })
         .collect();
+    let nav = pager(&cfg.path("/admin"), page, total_links, ADMIN_PAGE_SIZE);
     let inner = format!(
         r#"<h1>Add a link</h1>
-<p class="muted">{followers} fediverse followers · {n} links</p>
+<p class="muted">{followers} fediverse followers · {total_links} links</p>
 <form method="post" action="{b}/admin/preview" class="add">
   <input type="url" name="url" id="add-url" required placeholder="https://…" autofocus>
   <button type="submit" id="fetch-card">Fetch card</button>
 </form>
-<div class="adminlist">{items}</div>"#,
+<div class="adminlist">{items}</div>{nav}"#,
         b = esc(&cfg.path("")),
-        n = links.len(),
     );
     admin_shell(cfg, "Admin", &inner)
 }
@@ -308,4 +366,37 @@ pub fn admin_preview(cfg: &Cfg, c: &Card) -> Result<Response> {
         i = esc(&c.image),
     );
     admin_shell(cfg, "Review card", &inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_page_param() {
+        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust").unwrap()), 1);
+        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust?page=0").unwrap()), 1);
+        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust?page=abc").unwrap()), 1);
+        assert_eq!(page_param(&Url::parse("https://x.dev/feed/rust?page=3").unwrap()), 3);
+    }
+
+    #[test]
+    fn renders_pager_states() {
+        assert_eq!(pager("/feed/rust", 1, 48, 48), "");
+
+        let p1 = pager("/feed/rust", 1, 120, 48);
+        assert!(p1.contains("Page 1 of 3"));
+        assert!(p1.contains(r#"<span class="pager-btn disabled" aria-disabled="true">← Newer</span>"#));
+        assert!(p1.contains(r#"href="/feed/rust?page=2""#));
+
+        let p2 = pager("/feed/rust", 2, 120, 48);
+        assert!(p2.contains("Page 2 of 3"));
+        assert!(p2.contains(r#"href="/feed/rust">← Newer</a>"#));
+        assert!(p2.contains(r#"href="/feed/rust?page=3""#));
+
+        let p3 = pager("/feed/rust", 3, 120, 48);
+        assert!(p3.contains("Page 3 of 3"));
+        assert!(p3.contains(r#"href="/feed/rust?page=2">← Newer</a>"#));
+        assert!(p3.contains(r#"<span class="pager-btn disabled" aria-disabled="true">Older →</span>"#));
+    }
 }
