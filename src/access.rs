@@ -49,8 +49,17 @@ pub async fn is_admin(req: &Request, env: &Env) -> Result<bool> {
     };
     let exp_ok = claims["exp"].as_f64().map(|e| e > now_secs()).unwrap_or(false);
     let iss_ok = claims["iss"].as_str() == Some(format!("https://{team}").as_str());
+    let is_service_token = claims["common_name"]
+        .as_str()
+        .map(|s| !s.is_empty())
+        .unwrap_or(false)
+        && claims["email"].is_null();
     let admin_email = var("ADMIN_EMAIL");
     let email_ok = admin_email.is_empty()
-        || claims["email"].as_str().map(|e| e.eq_ignore_ascii_case(&admin_email)).unwrap_or(false);
+        || is_service_token
+        || claims["email"]
+            .as_str()
+            .map(|e| e.eq_ignore_ascii_case(&admin_email))
+            .unwrap_or(false);
     Ok(aud_ok && exp_ok && iss_ok && email_ok)
 }

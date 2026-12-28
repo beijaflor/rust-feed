@@ -4,6 +4,7 @@ use worker::*;
 
 mod access;
 mod ap;
+mod api;
 mod bsky;
 mod crypto;
 mod db;
@@ -127,6 +128,9 @@ async fn admin(
     let db = env.d1("DB")?;
     match (method, tail) {
         (Method::Get, []) => html::admin(env, cfg).await,
+        (Method::Get, ["api", "links"]) => api::list(&db, cfg).await,
+        (Method::Post, ["api", "links"]) => api::submit(req, &db, env, ctx, cfg).await,
+        (Method::Delete, ["api", "links", id]) => api::delete(&db, env, ctx, cfg, id).await,
         (Method::Post, ["preview"]) => {
             let form = req.form_data().await?;
             let url = field(&form, "url");

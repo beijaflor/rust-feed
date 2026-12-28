@@ -32,3 +32,19 @@ output "access_aud" {
   description = "Application Audience (AUD) tag (paste into wrangler.jsonc vars.ACCESS_AUD)."
   value       = cloudflare_zero_trust_access_application.admin.aud
 }
+
+output "api_service_token_id" {
+  description = "ID of the Cloudflare Access Service Token for the submit API."
+  value       = cloudflare_zero_trust_access_service_token.submit_api.id
+}
+
+output "api_client_id" {
+  description = "CF-Access-Client-Id header value for the submit API."
+  value       = cloudflare_zero_trust_access_service_token.submit_api.client_id
+}
+
+output "api_client_secret" {
+  description = "CF-Access-Client-Secret header value for the submit API (sensitive)."
+  value       = cloudflare_zero_trust_access_service_token.submit_api.client_secret
+  sensitive   = true
+}

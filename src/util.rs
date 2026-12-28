@@ -9,6 +9,10 @@ pub fn now_iso() -> String {
     String::from(js_sys::Date::new_0().to_iso_string())
 }
 
+pub fn iso_from_ms(ms: f64) -> String {
+    String::from(js_sys::Date::new(&worker::wasm_bindgen::JsValue::from_f64(ms)).to_iso_string())
+}
+
 pub fn http_date() -> String {
     String::from(js_sys::Date::new_0().to_utc_string())
 }
@@ -33,7 +37,10 @@ fn base36(mut n: u64) -> String {
 
 /// Time-sortable short id.
 pub fn new_id() -> String {
-    let ms = js_sys::Date::now() as u64;
+    new_id_at(js_sys::Date::now() as u64)
+}
+
+pub fn new_id_at(ms: u64) -> String {
     let r = (js_sys::Math::random() * 46656.0) as u64;
     format!("{}{:0>3}", base36(ms), base36(r))
 }

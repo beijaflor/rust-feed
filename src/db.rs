@@ -67,6 +67,15 @@ pub async fn get(db: &D1Database, id: &str) -> Result<Option<Link>> {
         .await
 }
 
+pub async fn exists_by_url(db: &D1Database, url: &str) -> Result<bool> {
+    let row = db
+        .prepare("SELECT 1 AS ok FROM links WHERE url = ?1 LIMIT 1")
+        .bind(&[url.into()])?
+        .first::<f64>(Some("ok"))
+        .await?;
+    Ok(row.is_some())
+}
+
 pub async fn count(db: &D1Database, table: &str) -> Result<u32> {
     let n = db
         .prepare(format!("SELECT COUNT(*) AS n FROM {table}"))

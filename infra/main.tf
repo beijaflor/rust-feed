@@ -6,6 +6,7 @@
 #       * D1 database resource
 #       * Zero Trust organization (deny_unmatched_requests = false)
 #       * Cloudflare Access One-time PIN identity provider
+#       * Cloudflare Access Service Token & non_identity policy for the submit API
 #       * Cloudflare Access Allow policy and Self-Hosted application for <domain><base_path>/admin*
 #   - Wrangler (../wrangler.jsonc) manages:
 #       * Rust Worker build & deployment
@@ -73,6 +74,26 @@ resource "cloudflare_zero_trust_access_policy" "admin_allow" {
   ]
 }
 
+resource "cloudflare_zero_trust_access_service_token" "submit_api" {
+  account_id = var.account_id
+  name       = "rust-feed submit API"
+  duration   = "8760h"
+}
+
+resource "cloudflare_zero_trust_access_policy" "admin_service_auth" {
+  account_id = var.account_id
+  name       = "Service auth rust-feed API"
+  decision   = "non_identity"
+
+  include = [
+    {
+      service_token = {
+        token_id = cloudflare_zero_trust_access_service_token.submit_api.id
+      }
+    }
+  ]
+}
+
 resource "cloudflare_zero_trust_access_application" "admin" {
   account_id       = var.account_id
   name             = "rust-feed admin"
@@ -84,6 +105,10 @@ resource "cloudflare_zero_trust_access_application" "admin" {
     {
       id         = cloudflare_zero_trust_access_policy.admin_allow.id
       precedence = 1
+    },
+    {
+      id         = cloudflare_zero_trust_access_policy.admin_service_auth.id
+      precedence = 2
     }
   ]
 }

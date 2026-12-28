@@ -6,7 +6,7 @@ Terraform / OpenTofu configuration (Cloudflare Provider `~> 5.0`) for the accoun
 
 | Managed by | Resources |
 | --- | --- |
-| **Terraform / OpenTofu (`infra/`)** | Proxied apex `AAAA 100::` DNS placeholder, D1 database, Zero Trust organization (`deny_unmatched_requests = false`), One-time PIN identity provider, reusable Access Allow policy, Self-Hosted Access application (`<domain><base_path>/admin*`) |
+| **Terraform / OpenTofu (`infra/`)** | Proxied apex `AAAA 100::` DNS placeholder, D1 database, Zero Trust organization (`deny_unmatched_requests = false`), One-time PIN identity provider, reusable Access Allow policy, Access Service Token & `non_identity` policy, Self-Hosted Access application (`<domain><base_path>/admin*`) |
 | **Wrangler (`wrangler.jsonc`)** | Rust Worker build & deploy, Worker routes (`<domain><base_path>*`, `<domain>/.well-known/webfinger*`), D1 SQL migrations, Worker secrets (`PRIVATE_KEY_PEM`, `PUBLIC_KEY_PEM`, optional Bluesky credentials) |
 | **Unmanaged (untouched)** | Existing DNS records (MX/TXT/DKIM/`_domainconnect`) and any other Workers in the account |
 
@@ -35,13 +35,14 @@ Create a Custom API Token in **Cloudflare Dashboard → Profile → API Tokens �
 | `Account` | **D1** | `Edit` | OpenTofu + Wrangler |
 | `Account` | **Access: Organizations, Identity Providers, and Groups** | `Edit` | OpenTofu |
 | `Account` | **Access: Apps and Policies** | `Edit` | OpenTofu |
+| `Account` | **Access: Service Tokens** | `Edit` | OpenTofu |
 | `Zone` | **DNS** | `Edit` | OpenTofu |
 | `Account` | **Workers Scripts** | `Edit` | Wrangler |
 | `Account` | **Account Settings** | `Read` | Wrangler |
 | `Zone` | **Workers Routes** | `Edit` | Wrangler |
 | `Zone` | **Zone** | `Read` | Wrangler |
 
-You can create one combined token (all 8 rows) or split it into two tighter tokens (4 rows for OpenTofu, 5 rows for Wrangler — `Account → D1 → Edit` is shared).
+You can create one combined token (all 9 rows) or split it into two tighter tokens (5 rows for OpenTofu, 5 rows for Wrangler — `Account → D1 → Edit` is shared).
 
 ### Resource Scoping
 
@@ -111,6 +112,21 @@ The live Worker never uses this token at runtime (it only uses its D1 binding an
    - `d1_database_id` → `d1_databases[0].database_id`
    - `access_team_domain` → `vars.ACCESS_TEAM_DOMAIN`
    - `access_aud` → `vars.ACCESS_AUD`
+
+## Submit API (Service Token)
+
+After `tofu apply`, read the Service Token credentials from state outputs and pass them as Cloudflare Access headers:
+
+```zsh
+CLIENT_ID=$(tofu -chdir=infra output -raw api_client_id)
+CLIENT_SECRET=$(tofu -chdir=infra output -raw api_client_secret)
+
+curl -sS -X POST "https://beijaflor.dev/feed/rust/admin/api/links" \
+  -H "Content-Type: application/json" \
+  -H "CF-Access-Client-Id: $CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CLIENT_SECRET" \
+  -d '{"url":"https://www.rust-lang.org/","tags":["rust"]}'
+```
 
 ## Safety Guards
 

@@ -17,6 +17,7 @@ A personal, federated link feed about Rust built in **Rust** for **Cloudflare Wo
 | [wrangler.jsonc](wrangler.jsonc) | Worker routes (`beijaflor.dev/feed/rust*` and `beijaflor.dev/.well-known/webfinger*`), D1 binding, public vars. |
 | [migrations/0001_init.sql](migrations/0001_init.sql) | D1 schema (`links`, private `memos`, `followers`). |
 | `src/lib.rs` | Request router and admin handlers. |
+| `src/api.rs` | JSON admin API (`GET`/`POST`/`DELETE /feed/rust/admin/api/links`). |
 | `src/ap.rs` | WebFinger, Actor, Note/Create/Delete activities, Outbox, Inbox, follower delivery. |
 | `src/sig.rs` & `src/crypto.rs` | HTTP Signatures (`rsa-sha256`) using the Workers runtime's native WebCrypto API. |
 | `src/ogp.rs` | OpenGraph / Twitter card metadata fetcher (content-type checked, capped at 256 KB read). |
@@ -118,6 +119,22 @@ npx wrangler deploy
 3. Publish a link from `https://beijaflor.dev/feed/rust/admin` with a private memo and tags:
    - Confirm the post arrives for followers with hashtags.
    - Confirm the private memo only appears in `/admin` and never in public HTML, Atom, or ActivityPub responses.
+
+## Submit API (JSON)
+
+The Worker exposes a JSON admin API under `/feed/rust/admin/api/links`, protected by the same Cloudflare Access policy (browser session or Access Service Token provisioned in `infra/`):
+
+- `GET /feed/rust/admin/api/links` — list links (includes private memos).
+- `POST /feed/rust/admin/api/links` — submit a single link (`{ "url": "...", "tags": ["rust"], "memo": "..." }`) or a batch (`{ "links": [ ... ] }`, up to 20 per request). Optional flags: `fetch_ogp`, `skip_existing`, `federate`, `bsky`, `fallback_title`.
+- `DELETE /feed/rust/admin/api/links/:id` — delete a link (sends ActivityPub `Delete` tombstone).
+
+```bash
+curl -sS -X POST "https://beijaflor.dev/feed/rust/admin/api/links" \
+  -H "Content-Type: application/json" \
+  -H "CF-Access-Client-Id: $CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $CLIENT_SECRET" \
+  -d '{"url":"https://www.rust-lang.org/","tags":["rust","official"]}'
+```
 
 ## Architecture Landing Page (GitHub Pages)
 
