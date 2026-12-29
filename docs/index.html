@@ -153,14 +153,14 @@
             <text class="svg-edge-label" x="404" y="271">env.d1("DB")</text>
 
             <path class="svg-edge" d="M 526 172 L 608 94" marker-end="url(#arr)"/>
-            <text class="svg-edge-label" x="536" y="114">GET &lt;=256KB</text>
+            <text class="svg-edge-label" x="574" y="150">GET &lt;=256KB</text>
 
             <path class="svg-edge-accent" d="M 526 198 L 608 198" marker-start="url(#arr-rust)" marker-end="url(#arr-rust)"/>
             <text class="svg-edge-label" x="531" y="190">rsa-sha256</text>
             <text class="svg-edge-label" x="536" y="212">waitUntil</text>
 
             <path class="svg-edge-opt" d="M 526 226 L 608 310" marker-end="url(#arr-blue)"/>
-            <text class="svg-edge-label" x="540" y="284">XRPC (opt)</text>
+            <text class="svg-edge-label" x="574" y="262">XRPC (opt)</text>
 
             <!-- Nodes -->
             <g class="arch-node" data-node="access" tabindex="0" role="button" aria-label="Curator browser via Cloudflare Access">
@@ -798,7 +798,7 @@ strip = true</code></pre>
           <div>
             <p class="subhead">src/ modules</p>
             <div class="table-wrap">
-              <table style="min-width: 0;">
+              <table class="mod-table">
                 <thead>
                   <tr>
                     <th>File</th>
@@ -807,14 +807,15 @@ strip = true</code></pre>
                 </thead>
                 <tbody>
                   <tr><td><code>lib.rs</code></td><td>Router, <code>Cfg::path</code> / <code>Cfg::url</code>, admin handlers</td></tr>
+                  <tr><td><code>api.rs</code></td><td>JSON admin API (<code>GET</code>/<code>POST</code>/<code>DELETE /admin/api/links</code>, batch &lt;=20)</td></tr>
                   <tr><td><code>ap.rs</code></td><td>WebFinger, Actor, Note/Create/Delete, outbox, inbox</td></tr>
                   <tr><td><code>sig.rs</code></td><td>HTTP Signatures, <code>Digest</code> &amp; <code>Date</code> checks, signed fetch</td></tr>
                   <tr><td><code>crypto.rs</code></td><td>WebCrypto <code>SubtleCrypto</code> FFI (PKCS#8, SPKI, JWK)</td></tr>
-                  <tr><td><code>db.rs</code></td><td>D1 SQL queries, isolated <code>memos</code> join, inbox dedup</td></tr>
+                  <tr><td><code>db.rs</code></td><td>D1 SQL &amp; keyset cursor queries (<code>list_cursor</code> / <code>list_admin_cursor</code>), isolated <code>memos</code></td></tr>
                   <tr><td><code>ogp.rs</code></td><td>Head-only OGP/Twitter Card parser, 256 KB stream cap</td></tr>
                   <tr><td><code>bsky.rs</code></td><td>Optional Bluesky XRPC session, blob upload, post/delete</td></tr>
-                  <tr><td><code>access.rs</code></td><td>Cloudflare Access JWK fetch &amp; JWT verification</td></tr>
-                  <tr><td><code>html.rs</code></td><td>HTML templates, Atom XML, embedded CSS &amp; PNG avatar</td></tr>
+                  <tr><td><code>access.rs</code></td><td>Cloudflare Access JWK fetch, user &amp; Service Token JWT verification</td></tr>
+                  <tr><td><code>html.rs</code></td><td>HTML templates, cursor infinite scroll (<code>?partial=1&amp;before=</code>), Atom XML, embedded CSS &amp; PNG avatar</td></tr>
                   <tr><td><code>util.rs</code></td><td>Time-sortable base36 IDs, HTML escaping, tag normalization</td></tr>
                 </tbody>
               </table>
@@ -895,10 +896,13 @@ strip = true</code></pre>
         <pre><code># Local development
 ./scripts/genkey.sh                                # creates keys/*.pem and .dev.vars (DEV_ADMIN=1)
 npx wrangler d1 migrations apply rust-feed --local
-cargo test &amp;&amp; worker-build --release               # runs 8 unit tests + builds build/index.{js,_bg.wasm}
+cargo test &amp;&amp; worker-build --release               # runs 16 unit tests + builds build/index.{js,_bg.wasm}
 npx wrangler dev --port 8787
 
 # Production deployment (beijaflor.dev/feed/rust)
+# Provision DNS placeholder, D1, Zero Trust org, One-time PIN, Access app, and Service Token via OpenTofu (infra/):
+tofu -chdir=infra init &amp;&amp; tofu -chdir=infra apply
+# Or configure manually with Wrangler:
 npx wrangler d1 create rust-feed                   # paste database_id into wrangler.jsonc
 npx wrangler d1 migrations apply rust-feed --remote
 npx wrangler secret put PRIVATE_KEY_PEM &lt; keys/private.pem
@@ -912,7 +916,7 @@ npx wrangler deploy</code></pre>
         <ul class="limits-list">
           <li><strong>No delivery retry queue:</strong> Outbound ActivityPub POSTs run once inside <code>ctx.waitUntil</code>; remote 5xx/timeouts are logged via <code>console_warn!</code> and dropped (deliberate free-tier trade-off to avoid paid Queues).</li>
           <li><strong>Scale envelope:</strong> Fan-out concurrency scales with distinct remote instances (deduplicated via <code>shared_inbox</code>). Suitable for personal feeds; large follower counts across thousands of distinct instances should migrate delivery to Queues.</li>
-          <li><strong>Pagination &amp; caps:</strong> HTML index returns latest 100 links; Atom feed returns latest 50; <code>outbox?page=true</code> returns latest 20; Bluesky thumbnails skip blobs &gt; 950 KB.</li>
+          <li><strong>Pagination &amp; caps:</strong> HTML index &amp; tag feeds use keyset cursor infinite scroll (<code>24</code> links/chunk; <code>30</code> on <code>/admin</code>) via <code>IntersectionObserver</code>, <code>content-visibility: auto</code> below the fold, and progressive <code>?before=</code> fallback; Atom feed returns latest 50; <code>outbox?page=true</code> returns latest 20; Bluesky thumbnails skip blobs &gt; 950 KB.</li>
           <li><strong>Build toolchain note:</strong> Pinned to <code>worker = "=0.8.6"</code> (plus <code>worker-macros</code> / <code>worker-sys</code> <code>0.8.6</code>) and <code>worker-build 0.8.6</code> to stay compatible with <code>rustc 1.88.0</code> (<code>0.8.7</code>/<code>0.9.0</code> require <code>rustc 1.91+</code>).</li>
           <li><strong>GitHub Pages publishing:</strong> Static files live in <code>docs/</code> (with <code>.nojekyll</code> and relative paths) and deploy via <code>.github/workflows/pages.yml</code> or branch publishing (<code>main</code> / <code>/docs</code>).</li>
         </ul>

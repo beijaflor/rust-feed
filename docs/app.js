@@ -17,17 +17,17 @@
     worker: {
       kind: 'runtime · wasm32-unknown-unknown',
       title: 'Rust Wasm Worker',
-      files: ['src/lib.rs', 'Cargo.toml', 'wrangler.jsonc'],
+      files: ['src/lib.rs', 'src/api.rs', 'Cargo.toml', 'wrangler.jsonc'],
       interfaces: 'HTTP fetch handler bound to beijaflor.dev/feed/rust* and beijaflor.dev/.well-known/webfinger*.',
-      impl: 'Single crate compiled with worker = "=0.8.6" (d1 feature), worker-build 0.8.6, opt-level = "s", lto = true, codegen-units = 1, and wasm-opt. Outputs build/index.js (26.6 KB) and build/index_bg.wasm (801 KB).',
+      impl: 'Single crate compiled with worker = "=0.8.6" (d1 feature), worker-build 0.8.6, opt-level = "s", lto = true, codegen-units = 1, and wasm-opt. Outputs build/index.js (26.7 KB) and build/index_bg.wasm (801 KB).',
       limits: 'No persistent in-memory state across isolates; background fan-out runs inside ctx.waitUntil without durable retries.',
     },
     access: {
       kind: 'auth · zero trust jwt',
       title: 'Cloudflare Access Gate',
-      files: ['src/access.rs'],
-      interfaces: 'Guards all requests matching /feed/rust/admin*. Expects Cf-Access-Jwt-Assertion header in production.',
-      impl: 'Fetches JWKs from https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs (requires HTTP 200), verifies RS256 signature via WebCrypto importKey("jwk"), and checks aud, iss, exp, and optional ADMIN_EMAIL.',
+      files: ['src/access.rs', 'infra/main.tf'],
+      interfaces: 'Guards all requests matching /feed/rust/admin* (including /admin/api/links). Expects Cf-Access-Jwt-Assertion header in production.',
+      impl: 'Fetches JWKs from https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs (requires HTTP 200), verifies RS256 signature via WebCrypto importKey("jwk"), and checks aud, iss, exp, and optional ADMIN_EMAIL (also accepts verified Service Token JWTs with non-empty common_name).',
       limits: 'Fails closed (403) when ACCESS_TEAM_DOMAIN or ACCESS_AUD is empty or contains REPLACE. DEV_ADMIN=1 bypass is for local .dev.vars only.',
     },
     d1: {
@@ -35,7 +35,7 @@
       title: 'Cloudflare D1',
       files: ['src/db.rs', 'migrations/0001_init.sql'],
       interfaces: 'Worker binding DB (migrations_dir: migrations). Tables: links, memos, followers.',
-      impl: 'Public queries (db::list, db::get) select only an explicit COLS list on links. Private memos live in a separate table joined only by db::list_admin. Delete executes as a two-statement db.batch.',
+      impl: 'Public queries (db::list_cursor, db::get) select only an explicit COLS list on links. Private memos live in a separate table joined only by db::list_admin_cursor. Delete executes as a two-statement db.batch.',
       limits: 'Free-tier row/storage limits apply. No full-text search index; tag filtering uses LIKE "% tag %" against space-padded tags.',
     },
     ogp: {
@@ -67,8 +67,8 @@
       title: 'Browsers & Feed Readers',
       files: ['src/html.rs', 'src/style.css'],
       interfaces: 'GET /feed/rust, /tags/:tag, /links/:id, /feed.atom, /style.css, /avatar.png.',
-      impl: 'Server-rendered HTML with embedded CSS (1h cache) and 400x400 PNG avatar (24h cache). Uses Cfg::path for root-relative browser links/redirects and Cfg::url for canonical ActivityPub/Atom/OGP URIs.',
-      limits: 'No client-side pagination on HTML index (latest 100 links; Atom returns latest 50; outbox page returns latest 20).',
+      impl: 'Server-rendered HTML with embedded CSS (1h cache), 400x400 PNG avatar (24h cache), and cursor-based infinite scroll (24/chunk on HTML & tags, 30/chunk on /admin, ?partial=1&before= JSON, IntersectionObserver, content-visibility: auto below the fold, progressive ?before= fallback). Uses Cfg::path for browser links and Cfg::url for canonical ActivityPub/Atom/OGP URIs.',
+      limits: 'Atom feed returns latest 50 links; outbox page returns latest 20.',
     },
   };
 

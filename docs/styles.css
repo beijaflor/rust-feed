@@ -636,6 +636,13 @@ table {
   font-size: 13px;
   min-width: 600px;
 }
+.mod-table {
+  min-width: 0;
+}
+.mod-table th:first-child,
+.mod-table td:first-child {
+  white-space: nowrap;
+}
 th, td {
   text-align: left;
   padding: 9px 12px;
