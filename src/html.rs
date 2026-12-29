@@ -68,6 +68,18 @@ document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',a
   try{await navigator.clipboard.writeText(b.dataset.copy);b.classList.add('copied');
   setTimeout(()=>b.classList.remove('copied'),1400);}catch(e){}
 }));
+const fallbackThumb=img=>{
+  const box=img.closest('.thumb');
+  if(!box)return;
+  box.classList.add('thumb-empty');
+  box.textContent='🦀';
+};
+document.addEventListener('error',e=>{
+  if(e.target&&e.target.matches&&e.target.matches('.thumb img'))fallbackThumb(e.target);
+},true);
+document.querySelectorAll('.thumb img').forEach(img=>{
+  if(img.complete&&img.naturalWidth===0)fallbackThumb(img);
+});
 (()=>{
   const el=document.querySelector('.feed-more[data-next]');
   if(!el)return;
