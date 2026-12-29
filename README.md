@@ -136,6 +136,23 @@ curl -sS -X POST "https://beijaflor.dev/feed/rust/admin/api/links" \
   -d '{"url":"https://www.rust-lang.org/","tags":["rust","official"]}'
 ```
 
+## Secret Checks (Local Git Hooks)
+
+This repository uses local Git hooks (`.githooks/pre-commit`, `.githooks/pre-push`) backed by [scripts/secret-check.sh](scripts/secret-check.sh) and [.gitleaks.toml](.gitleaks.toml) to block forbidden files (`.dev.vars`, `keys/`, `*.pem`, `*.tfstate`, `*.tfvars`, `HANDOFF.md`), uncommented `DEV_ADMIN` entries in `wrangler.jsonc`, and leaked secrets.
+
+```bash
+# 1. Install gitleaks (required; hooks fail closed if missing)
+brew install gitleaks
+
+# 2. Enable the versioned hooks directory
+git config core.hooksPath .githooks
+
+# 3. Scan the full repository history manually
+./scripts/secret-check.sh --history
+```
+
+On GitHub, also enable **Settings → Security → Code security → Secret scanning & Push protection** for server-side defense in depth.
+
 ## Architecture Landing Page (GitHub Pages)
 
 A static technical architecture landing page lives in `docs/` (`docs/index.html`, `docs/styles.css`, `docs/app.js`, `docs/assets/avatar.png`, `docs/.nojekyll`).

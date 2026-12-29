@@ -1,0 +1,42 @@
+title = "rust-feed gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "cloudflare-access-client-secret"
+description = "Cloudflare Access Service Token Client Secret"
+regex = '''(?i)(?:cf-access-client-secret|api_client_secret)\s*[:=]\s*["']?[0-9a-f]{32,128}["']?'''
+keywords = ["cf-access-client-secret", "api_client_secret"]
+
+[[rules]]
+id = "bluesky-app-password"
+description = "Bluesky App Password"
+regex = '''(?i)bsky_app_password\s*[:=]\s*["']?[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}["']?'''
+keywords = ["bsky_app_password"]
+
+[[rules]]
+id = "wrangler-dev-admin"
+description = "DEV_ADMIN must not be committed in wrangler.jsonc"
+path = '''wrangler\.jsonc$'''
+regex = '''"DEV_ADMIN"\s*:\s*"?1"?'''
+keywords = ["DEV_ADMIN"]
+
+[[allowlists]]
+description = "Lockfiles and example tfvars template"
+paths = [
+  '''Cargo\.lock$''',
+  '''package-lock\.json$''',
+  '''infra/\.terraform\.lock\.hcl$''',
+  '''infra/terraform\.tfvars\.example$''',
+]
+
+[[allowlists]]
+description = "Public Cloudflare Access AUD in wrangler.jsonc"
+paths = [
+  '''wrangler\.jsonc$''',
+]
+regexTarget = "line"
+regexes = [
+  '''"ACCESS_AUD"\s*:\s*"[0-9a-f]{64}"''',
+]
